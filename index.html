@@ -1,0 +1,2251 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gusti Grafis - Aplikasi Kasir &amp; Manajemen Percetakan</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            lavender: {
+              50: '#F5F3FF',
+              100: '#EDE9FE',
+              200: '#DDD6FE',
+              300: '#C4B5FD',
+              400: '#A78BFA',
+              500: '#8B5CF6',
+              600: 'var(--color-primary, #7C3AED)',
+              700: '#6D28D9',
+              800: '#5B21B6',
+              900: '#4C1D95',
+              950: '#2E1065',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body class="min-h-screen transition-colors duration-200">
+
+  <!-- AREA KHUSUS PRINT (THERMAL / A4 / LAPORAN / INVOICE) -->
+  <div id="print-area" class="hidden"></div>
+
+  <!-- TOAST / POPUP NOTIFIKASI -->
+  <div id="toast-container" class="fixed top-4 right-4 z-[9999] flex flex-col gap-2.5 max-w-sm w-[calc(100vw-2rem)] pointer-events-none"></div>
+
+  <!-- ===================================================================== -->
+  <!-- LAYAR LOGIN / SETUP ADMIN PERTAMA (TANPA AKUN DEMO / QUICK LOGIN)    -->
+  <!-- ===================================================================== -->
+  <div id="auth-screen" class="fixed inset-0 z-50 flex items-center justify-center p-4 overflow-y-auto" style="background: radial-gradient(circle at top right, color-mix(in srgb, var(--color-primary) 22%, transparent), transparent 55%), var(--color-background);">
+    <div class="glass-card rounded-3xl max-w-md w-full p-6 sm:p-8 space-y-5 my-auto border-2">
+      <div class="text-center space-y-2">
+        <div id="auth-brand-logo" class="w-16 h-16 mx-auto rounded-2xl theme-primary-btn flex items-center justify-center shadow-lg relative overflow-hidden border-2 border-amber-400/70">
+          <span class="font-black text-2xl tracking-tighter">GG</span>
+          <span class="absolute bottom-0 inset-x-0 h-1.5 flex">
+            <span class="flex-1 bg-cyan-400"></span>
+            <span class="flex-1 bg-pink-500"></span>
+            <span class="flex-1 bg-amber-400"></span>
+            <span class="flex-1 bg-slate-900"></span>
+          </span>
+        </div>
+        <h1 id="auth-brand-title" class="text-2xl font-black tracking-tight">Gusti Grafis</h1>
+        <p id="auth-brand-sub" class="text-xs opacity-75">Jl. Pasundan Komplek Yuka I Blok E No. 3 RT. 28 RW. 6, Kalidoni, Palembang</p>
+        <div id="db-connection-pill" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold theme-accent-badge">
+          <i class="fa-solid fa-database"></i> <span id="db-mode-label">Database Lokal Terstruktur (Siap Supabase)</span>
+        </div>
+      </div>
+
+      <!-- Mode Switch: Login atau Setup Admin Pertama -->
+      <div id="auth-mode-tabs" class="grid grid-cols-2 gap-2 p-1 rounded-2xl border text-xs font-extrabold" style="border-color: var(--color-border);">
+        <button type="button" id="auth-tab-login" onclick="switchAuthMode('login')" class="py-2.5 rounded-xl theme-primary-btn shadow transition">Masuk Akun</button>
+        <button type="button" id="auth-tab-setup" onclick="switchAuthMode('setup')" class="py-2.5 rounded-xl opacity-80 hover:opacity-100 transition">Setup Admin Awal</button>
+      </div>
+
+      <!-- FORM LOGIN -->
+      <form id="login-form" onsubmit="handleLogin(event)" class="space-y-4">
+        <div>
+          <label class="block text-xs font-bold mb-1">Username atau Nama Pengguna</label>
+          <input type="text" id="login-username" required autocomplete="username" placeholder="Masukkan username..." class="w-full px-3.5 py-2.5 rounded-xl bg-white/80 dark:bg-slate-900/80 border text-sm outline-none focus:ring-2" style="border-color: var(--color-border);" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold mb-1">Password</label>
+          <div class="relative flex items-center">
+            <input type="password" id="login-password" required autocomplete="current-password" placeholder="Masukkan password..." class="w-full px-3.5 py-2.5 pr-11 rounded-xl bg-white/80 dark:bg-slate-900/80 border text-sm outline-none focus:ring-2" style="border-color: var(--color-border);" />
+            <button type="button" id="toggle-login-pass-btn" onclick="toggleTypedPasswordVisibility('login-password', 'toggle-login-pass-icon')" title="Tampilkan / Sembunyikan Password yang Diketik" class="hidden absolute right-3 text-xs opacity-70 hover:opacity-100 p-1">
+              <i id="toggle-login-pass-icon" class="fa-solid fa-eye"></i>
+            </button>
+          </div>
+        </div>
+        <button type="submit" id="login-submit-btn" class="w-full py-3 rounded-xl theme-primary-btn font-extrabold text-sm shadow-lg transition flex items-center justify-center gap-2">
+          <i class="fa-solid fa-right-to-bracket"></i> Masuk ke Sistem
+        </button>
+      </form>
+
+      <!-- FORM SETUP ADMIN PERTAMA / DAFTAR PENGGUNA -->
+      <form id="setup-form" onsubmit="handleSetupAdmin(event)" class="hidden space-y-3.5">
+        <div id="setup-admin-notice" class="p-3 rounded-xl text-[11px] font-semibold theme-accent-badge">
+          <i class="fa-solid fa-shield-halved mr-1"></i> Daftarkan akun <strong>Admin</strong> utama untuk memulai operasional Gusti Grafis. Password di-hash SHA-256.
+        </div>
+        <div>
+          <label class="block text-xs font-bold mb-1">Nama Lengkap *</label>
+          <input type="text" id="setup-fullname" required placeholder="Nama Pemilik / Admin Utama" class="w-full px-3.5 py-2.5 rounded-xl bg-white/80 dark:bg-slate-900/80 border text-sm outline-none" style="border-color: var(--color-border);" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold mb-1">Username *</label>
+            <input type="text" id="setup-username" required placeholder="username_admin" class="w-full px-3.5 py-2.5 rounded-xl bg-white/80 dark:bg-slate-900/80 border text-sm outline-none" style="border-color: var(--color-border);" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold mb-1">Role *</label>
+            <select id="setup-role" class="w-full px-3 py-2.5 rounded-xl bg-white/80 dark:bg-slate-900/80 border text-sm font-bold outline-none" style="border-color: var(--color-border);">
+              <option value="Admin">Admin</option>
+              <option value="Kasir">Kasir</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-bold mb-1">Password Baru (Minimal 6 Karakter) *</label>
+          <div class="relative flex items-center">
+            <input type="password" id="setup-password" required minlength="6" placeholder="Buat password kuat..." class="w-full px-3.5 py-2.5 pr-11 rounded-xl bg-white/80 dark:bg-slate-900/80 border text-sm outline-none" style="border-color: var(--color-border);" />
+            <button type="button" id="toggle-setup-pass-btn" onclick="toggleTypedPasswordVisibility('setup-password', 'toggle-setup-pass-icon')" title="Tampilkan / Sembunyikan Password yang Diketik" class="hidden absolute right-3 text-xs opacity-70 hover:opacity-100 p-1">
+              <i id="toggle-setup-pass-icon" class="fa-solid fa-eye"></i>
+            </button>
+          </div>
+        </div>
+        <button type="submit" class="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm shadow-lg transition flex items-center justify-center gap-2">
+          <i class="fa-solid fa-user-check"></i> Simpan Akun &amp; Masuk
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- SHELL UTAMA APLIKASI                                                  -->
+  <!-- ===================================================================== -->
+  <div id="app-shell" class="hidden min-h-screen flex flex-col lg:flex-row">
+
+    <!-- BACKDROP SIDEBAR MOBILE -->
+    <div id="sidebar-backdrop" onclick="toggleMobileSidebar(false)" class="fixed inset-0 bg-slate-950/50 backdrop-blur-xs z-30 hidden lg:hidden"></div>
+
+    <!-- SIDEBAR NAVIGASI (13 MENU, TERFILTER OTOMATIS BERDASARKAN ROLE) -->
+    <aside id="sidebar" class="fixed lg:sticky top-0 left-0 z-40 h-screen w-72 glass-card border-r flex flex-col transform -translate-x-full lg:translate-x-0 transition-transform duration-200">
+      <!-- LOGO & IDENTITAS PERCETAKAN -->
+      <div class="p-4 border-b flex items-center gap-3" style="border-color: var(--color-border);">
+        <div id="sidebar-logo-box" class="w-11 h-11 rounded-2xl theme-primary-btn flex items-center justify-center shadow-md shrink-0 relative overflow-hidden border border-amber-400/60">
+          <span class="font-black text-lg tracking-tighter">GG</span>
+          <span class="absolute bottom-0 inset-x-0 h-1 flex">
+            <span class="flex-1 bg-cyan-400"></span>
+            <span class="flex-1 bg-pink-500"></span>
+            <span class="flex-1 bg-amber-400"></span>
+            <span class="flex-1 bg-slate-950"></span>
+          </span>
+        </div>
+        <div class="min-w-0 flex-1">
+          <h2 id="brand-name-sidebar" class="font-black text-base truncate">Gusti Grafis</h2>
+          <p class="text-[11px] font-semibold opacity-75 truncate">Manajemen Percetakan</p>
+        </div>
+        <button onclick="toggleMobileSidebar(false)" class="lg:hidden p-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <!-- DAFTAR MENU (13 MENU) -->
+      <nav id="sidebar-nav-list" class="flex-1 overflow-y-auto p-3 space-y-1">
+        <!-- 1. Dashboard (Admin & Kasir) -->
+        <div onclick="switchTab('dashboard')" data-tab="dashboard" data-role-allow="Admin,Kasir" class="nav-btn cursor-pointer w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold hover:bg-black/5 dark:hover:bg-white/5 transition">
+          <i class="fa-solid fa-gauge-high w-5 text-center" style="color: var(--color-primary);"></i>
+          <span class="flex-1 truncate">Dashboard</span>
+          <button type="button" onclick="event.stopPropagation(); manualRefreshAll('dashboard')" title="Refresh Dashboard" class="p-1.5 rounded-lg hover:bg-black/10 text-xs opacity-75 hover:opacity-100">
+            <i class="fa-solid fa-rotate"></i>
+          </button>
+        </div>
+
+        <!-- 2. Kasir / Penjualan (Admin & Kasir) -->
+        <div onclick="switchTab('penjualan')" data-tab="penjualan" data-role-allow="Admin,Kasir" class="nav-btn cursor-pointer w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold hover:bg-black/5 dark:hover:bg-white/5 transition">
+          <i class="fa-solid fa-cash-register w-5 text-center" style="color: var(--color-primary);"></i>
+          <span class="flex-1 truncate">Kasir / Penjualan</span>
+          <span id="cart-badge-nav" class="bg-amber-500 text-slate-950 text-[10px] font-black px-2 py-0.5 rounded-full">0</span>
+          <button type="button" onclick="event.stopPropagation(); manualRefreshAll('penjualan')" title="Refresh Kasir" class="p-1.5 rounded-lg hover:bg-black/10 text-xs opacity-75 hover:opacity-100">
+            <i class="fa-solid fa-rotate"></i>
+          </button>
+        </div>
+
+        <!-- 3. Pesanan & Tagihan (Admin & Kasir) -->
+        <div onclick="switchTab('pesanan')" data-tab="pesanan" data-role-allow="Admin,Kasir" class="nav-btn cursor-pointer w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold hover:bg-black/5 dark:hover:bg-white/5 transition">
+          <i class="fa-solid fa-receipt w-5 text-center" style="color: var(--color-primary);"></i>
+          <span class="flex-1 truncate">Pesanan &amp; Tagihan</span>
+          <span id="unpaid-badge-nav" class="bg-rose-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-full hidden">0</span>
+          <button type="button" onclick="event.stopPropagation(); manualRefreshAll('pesanan')" title="Refresh Pesanan & Tagihan" class="p-1.5 rounded-lg hover:bg-black/10 text-xs opacity-75 hover:opacity-100">
+            <i class="fa-solid fa-rotate"></i>
+          </button>
+        </div>
+
+        <!-- 4. Laporan Penjualan (Admin Only) -->
+        <div onclick="switchTab('penjualan_lap')" data-tab="penjualan_lap" data-role-allow="Admin" class="nav-btn cursor-pointer w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold hover:bg-black/5 dark:hover:bg-white/5 transition">
+          <i class="fa-solid fa-chart-line w-5 text-center" style="color: var(--color-primary);"></i>
+          <span class="flex-1 truncate">Laporan Penjualan</span>
+          <button type="button" onclick="event.stopPropagation(); manualRefreshAll('penjualan_lap')" title="Refresh Laporan Penjualan" class="p-1.5 rounded-lg hover:bg-black/10 text-xs opacity-75 hover:opacity-100">
+            <i class="fa-solid fa-rotate"></i>
+          </button>
+        </div>
+
+        <!-- 5. Produk & Barcode (Admin Only) -->
+        <div onclick="switchTab('produk')" data-tab="produk" data-role-allow="Admin" class="nav-btn cursor-pointer w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold hover:bg-black/5 dark:hover:bg-white/5 transition">
+          <i class="fa-solid fa-boxes-stacked w-5 text-center" style="color: var(--color-primary);"></i>
+          <span class="flex-1 truncate">Produk &amp; Barcode</span>
+          <button type="button" onclick="event.stopPropagation(); manualRefreshAll('produk')" title="Refresh Produk" class="p-1.5 rounded-lg hover:bg-black/10 text-xs opacity-75 hover:opacity-100">
+            <i class="fa-solid fa-rotate"></i>
+          </button>
+        </div>
+
+        <!-- 6. Customer / Pembeli (Admin & Kasir) -->
+        <div onclick="switchTab('customer')" data-tab="customer" data-role-allow="Admin,Kasir" class="nav-btn cursor-pointer w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold hover:bg-black/5 dark:hover:bg-white/5 transition">
+          <i class="fa-solid fa-users w-5 text-center" style="color: var(--color-primary);"></i>
+          <span class="flex-1 truncate">Customer / Pembeli</span>
+          <button type="button" onclick="event.stopPropagation(); manualRefreshAll('customer')" title="Refresh Customer" class="p-1.5 rounded-lg hover:bg-black/10 text-xs opacity-75 hover:opacity-100">
+            <i class="fa-solid fa-rotate"></i>
+          </button>
+        </div>
+
+        <!-- 7. Kulakan / Pembelian (Admin Only) -->
+        <div onclick="switchTab('kulakan')" data-tab="kulakan" data-role-allow="Admin" class="nav-btn cursor-pointer w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold hover:bg-black/5 dark:hover:bg-white/5 transition">
+          <i class="fa-solid fa-truck-ramp-box w-5 text-center" style="color: var(--color-primary);"></i>
+          <span class="flex-1 truncate">Kulakan / Pembelian</span>
+          <button type="button" onclick="event.stopPropagation(); manualRefreshAll('kulakan')" title="Refresh Kulakan" class="p-1.5 rounded-lg hover:bg-black/10 text-xs opacity-75 hover:opacity-100">
+            <i class="fa-solid fa-rotate"></i>
+          </button>
+        </div>
+
+        <!-- 8. Supplier (Admin Only) -->
+        <div onclick="switchTab('supplier')" data-tab="supplier" data-role-allow="Admin" class="nav-btn cursor-pointer w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold hover:bg-black/5 dark:hover:bg-white/5 transition">
+          <i class="fa-solid fa-building-user w-5 text-center" style="color: var(--color-primary);"></i>
+          <span class="flex-1 truncate">Supplier</span>
+          <button type="button" onclick="event.stopPropagation(); manualRefreshAll('supplier')" title="Refresh Supplier" class="p-1.5 rounded-lg hover:bg-black/10 text-xs opacity-75 hover:opacity-100">
+            <i class="fa-solid fa-rotate"></i>
+          </button>
+        </div>
+
+        <!-- 9. Promo & Diskon (Admin Only) -->
+        <div onclick="switchTab('promo')" data-tab="promo" data-role-allow="Admin" class="nav-btn cursor-pointer w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold hover:bg-black/5 dark:hover:bg-white/5 transition">
+          <i class="fa-solid fa-ticket w-5 text-center" style="color: var(--color-primary);"></i>
+          <span class="flex-1 truncate">Promo &amp; Diskon</span>
+          <button type="button" onclick="event.stopPropagation(); manualRefreshAll('promo')" title="Refresh Promo" class="p-1.5 rounded-lg hover:bg-black/10 text-xs opacity-75 hover:opacity-100">
+            <i class="fa-solid fa-rotate"></i>
+          </button>
+        </div>
+
+        <!-- 10. Laporan Keuangan (Admin Only) -->
+        <div onclick="switchTab('laporan')" data-tab="laporan" data-role-allow="Admin" class="nav-btn cursor-pointer w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold hover:bg-black/5 dark:hover:bg-white/5 transition">
+          <i class="fa-solid fa-file-invoice-dollar w-5 text-center" style="color: var(--color-primary);"></i>
+          <span class="flex-1 truncate">Laporan Keuangan</span>
+          <button type="button" onclick="event.stopPropagation(); manualRefreshAll('laporan')" title="Refresh Laporan Keuangan" class="p-1.5 rounded-lg hover:bg-black/10 text-xs opacity-75 hover:opacity-100">
+            <i class="fa-solid fa-rotate"></i>
+          </button>
+        </div>
+
+        <!-- 11. Data & Kalkulator Cetak (Admin Only) -->
+        <div onclick="switchTab('data')" data-tab="data" data-role-allow="Admin" class="nav-btn cursor-pointer w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold hover:bg-black/5 dark:hover:bg-white/5 transition">
+          <i class="fa-solid fa-calculator w-5 text-center" style="color: var(--color-primary);"></i>
+          <span class="flex-1 truncate">Data &amp; Kalkulator Cetak</span>
+          <button type="button" onclick="event.stopPropagation(); manualRefreshAll('data')" title="Refresh Kalkulator Cetak" class="p-1.5 rounded-lg hover:bg-black/10 text-xs opacity-75 hover:opacity-100">
+            <i class="fa-solid fa-rotate"></i>
+          </button>
+        </div>
+
+        <!-- 12. Asisten AI (Admin Only) -->
+        <div onclick="switchTab('ai')" data-tab="ai" data-role-allow="Admin" class="nav-btn cursor-pointer w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold hover:bg-black/5 dark:hover:bg-white/5 transition">
+          <i class="fa-solid fa-wand-magic-sparkles w-5 text-center" style="color: var(--color-primary);"></i>
+          <span class="flex-1 truncate">Asisten AI</span>
+          <button type="button" onclick="event.stopPropagation(); manualRefreshAll('ai')" title="Refresh Asisten AI" class="p-1.5 rounded-lg hover:bg-black/10 text-xs opacity-75 hover:opacity-100">
+            <i class="fa-solid fa-rotate"></i>
+          </button>
+        </div>
+
+        <!-- 13. Pengaturan (Admin Only) -->
+        <div onclick="switchTab('pengaturan')" data-tab="pengaturan" data-role-allow="Admin" class="nav-btn cursor-pointer w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold hover:bg-black/5 dark:hover:bg-white/5 transition">
+          <i class="fa-solid fa-sliders w-5 text-center" style="color: var(--color-primary);"></i>
+          <span class="flex-1 truncate">Pengaturan</span>
+          <button type="button" onclick="event.stopPropagation(); manualRefreshAll('pengaturan')" title="Refresh Pengaturan" class="p-1.5 rounded-lg hover:bg-black/10 text-xs opacity-75 hover:opacity-100">
+            <i class="fa-solid fa-rotate"></i>
+          </button>
+        </div>
+      </nav>
+
+      <!-- PROFIL USER LOGIN & KELUAR -->
+      <div class="p-3.5 border-t" style="border-color: var(--color-border);">
+        <div class="flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <p id="logged-user-name" class="text-xs font-extrabold truncate">Admin</p>
+            <p id="logged-user-role" class="text-[11px] font-bold" style="color: var(--color-primary);">Admin</p>
+          </div>
+          <button onclick="logoutUser()" class="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center gap-1.5">
+            <i class="fa-solid fa-right-from-bracket"></i> Keluar
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- KONTEN KANAN UTAMA -->
+    <div class="flex-1 flex flex-col min-w-0">
+      <!-- TOP HEADER BAR -->
+      <header class="sticky top-0 z-20 glass-card border-b px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <button onclick="toggleMobileSidebar(true)" class="lg:hidden p-2.5 rounded-xl theme-primary-btn">
+            <i class="fa-solid fa-bars"></i>
+          </button>
+          <div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <span id="header-date" class="text-xs sm:text-sm font-bold">Sabtu, 5 Desember 2026</span>
+              <span id="sync-status-badge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-extrabold border border-emerald-500/30">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 sync-dot"></span> <span id="sync-status-text">Tersimpan &amp; Auto-Sync Aktif</span>
+              </span>
+            </div>
+            <p id="header-store-sub" class="text-[11px] opacity-75 truncate max-w-md">Gusti Grafis • WA: 081227225545</p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2 sm:gap-3">
+          <!-- JAM DIGITAL REALTIME -->
+          <div class="px-3 py-1.5 rounded-xl border font-mono text-xs sm:text-sm font-extrabold flex items-center gap-2" style="border-color: var(--color-border);">
+            <i class="fa-regular fa-clock" style="color: var(--color-primary);"></i>
+            <span id="digital-clock">00:00:00</span>
+          </div>
+
+          <!-- TOMBOL REFRESH GLOBAL -->
+          <button onclick="manualRefreshAll()" title="Refresh &amp; Sinkronkan Semua Data" class="p-2.5 rounded-xl border hover:opacity-80 transition" style="border-color: var(--color-border);">
+            <i id="global-refresh-icon" class="fa-solid fa-arrows-rotate" style="color: var(--color-primary);"></i>
+          </button>
+
+          <!-- TOMBOL MODE SIANG / MALAM -->
+          <button onclick="toggleDarkMode()" title="Mode Siang / Malam" class="p-2.5 rounded-xl border theme-accent-badge transition">
+            <i id="theme-icon" class="fa-solid fa-moon"></i>
+          </button>
+        </div>
+      </header>
+
+      <!-- MAIN WORKSPACE -->
+      <main class="flex-1 p-4 sm:p-6 max-w-[1600px] w-full mx-auto space-y-6">
+
+        <!-- ============================================================== -->
+        <!-- 1. TAB DASHBOARD                                               -->
+        <!-- ============================================================== -->
+        <section id="tab-dashboard" class="tab-section space-y-6">
+          <div class="rounded-3xl p-5 sm:p-6 theme-primary-btn shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-4 border border-amber-400/40">
+            <div class="flex items-center gap-4">
+              <div id="dash-logo-box" class="w-16 h-16 rounded-2xl bg-white/15 backdrop-blur-md border-2 border-amber-300/80 flex items-center justify-center shrink-0 relative overflow-hidden">
+                <span class="font-black text-2xl tracking-tighter">GG</span>
+                <span class="absolute bottom-0 inset-x-0 h-1.5 flex">
+                  <span class="flex-1 bg-cyan-300"></span>
+                  <span class="flex-1 bg-pink-400"></span>
+                  <span class="flex-1 bg-amber-300"></span>
+                  <span class="flex-1 bg-slate-900"></span>
+                </span>
+              </div>
+              <div>
+                <div class="flex items-center gap-2 flex-wrap">
+                  <h1 id="dash-store-name" class="text-xl sm:text-2xl font-black tracking-tight">Gusti Grafis</h1>
+                  <span id="dash-user-role-pill" class="px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black uppercase">Admin</span>
+                </div>
+                <p id="dash-store-address" class="text-xs sm:text-sm opacity-90 mt-0.5">Jl. Pasundan Komplek Yuka I Blok E No. 3 RT. 28 RW. 6, Kalidoni, Palembang</p>
+                <p id="dash-store-wa" class="text-xs font-bold text-amber-200 mt-1"><i class="fa-brands fa-whatsapp mr-1"></i> 081227225545 • <span id="dash-user-greeting">Pengguna</span></p>
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button onclick="switchTab('penjualan')" class="px-4 py-2.5 rounded-xl bg-white text-slate-900 hover:bg-amber-50 font-extrabold text-xs sm:text-sm shadow-md flex items-center gap-2">
+                <i class="fa-solid fa-plus"></i> Transaksi Kasir Baru
+              </button>
+              <button onclick="manualRefreshAll('dashboard')" class="px-3.5 py-2.5 rounded-xl bg-white/20 hover:bg-white/30 text-white font-bold text-xs sm:text-sm border border-white/30 flex items-center gap-1.5">
+                <i class="fa-solid fa-rotate"></i> Refresh Data
+              </button>
+            </div>
+          </div>
+
+          <!-- KPI GRID (8 KARTU METRIK UTAMA) -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="glass-card rounded-2xl p-4 border-l-4" style="border-left-color: var(--color-primary);">
+              <p class="text-xs font-bold opacity-70">Penjualan Hari Ini</p>
+              <h3 id="kpi-sales-today" class="text-xl sm:text-2xl font-black mt-1">Rp 0</h3>
+              <p id="kpi-orders-today" class="text-[11px] font-semibold mt-1" style="color: var(--color-primary);">0 transaksi hari ini</p>
+            </div>
+            <div class="glass-card rounded-2xl p-4 border-l-4" style="border-left-color: var(--color-secondary);">
+              <p class="text-xs font-bold opacity-70">Penjualan Bulan Ini</p>
+              <h3 id="kpi-sales-month" class="text-xl sm:text-2xl font-black mt-1">Rp 0</h3>
+              <p class="text-[11px] opacity-75 font-semibold mt-1">Akumulasi omzet bulan berjalan</p>
+            </div>
+            <div class="glass-card rounded-2xl p-4 border-l-4 border-l-emerald-500">
+              <p class="text-xs font-bold opacity-70">Pelanggan &amp; Produk</p>
+              <h3 class="text-xl sm:text-2xl font-black mt-1"><span id="kpi-customers">0</span> Pelanggan</h3>
+              <p class="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold mt-1"><span id="kpi-products">0</span> produk terdaftar</p>
+            </div>
+            <div class="glass-card rounded-2xl p-4 border-l-4 border-l-rose-500">
+              <p class="text-xs font-bold opacity-70">Total Piutang &amp; Belum Lunas</p>
+              <h3 id="kpi-unpaid-total" class="text-xl sm:text-2xl font-black text-rose-600 dark:text-rose-400 mt-1">Rp 0</h3>
+              <p class="text-[11px] text-rose-600 dark:text-rose-400 font-semibold mt-1"><span id="kpi-unpaid-count">0</span> pesanan belum lunas</p>
+            </div>
+          </div>
+
+          <!-- STATUS PESANAN -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div class="glass-card rounded-2xl p-4 flex items-center justify-between">
+              <div>
+                <p class="text-xs font-bold opacity-70">Pesanan Dalam Proses</p>
+                <h4 id="kpi-prod-process" class="text-2xl font-black text-amber-600 dark:text-amber-400 mt-1">0 Pesanan</h4>
+              </div>
+              <div class="w-12 h-12 rounded-2xl theme-accent-badge flex items-center justify-center text-xl">
+                <i class="fa-solid fa-print"></i>
+              </div>
+            </div>
+            <div class="glass-card rounded-2xl p-4 flex items-center justify-between">
+              <div>
+                <p class="text-xs font-bold opacity-70">Pesanan Selesai</p>
+                <h4 id="kpi-prod-done" class="text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-1">0 Pesanan</h4>
+              </div>
+              <div class="w-12 h-12 rounded-2xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center text-xl">
+                <i class="fa-solid fa-circle-check"></i>
+              </div>
+            </div>
+          </div>
+
+          <!-- GRAFIK ANALITIK (PENJUALAN HARIAN, BULANAN, PEMASUKAN VS PENGELUARAN, PRODUK TERLARIS) -->
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div class="glass-card rounded-2xl p-5 space-y-3">
+              <div class="flex items-center justify-between">
+                <h3 class="font-extrabold text-sm sm:text-base"><i class="fa-solid fa-chart-area mr-2" style="color: var(--color-primary);"></i>Grafik Penjualan Harian (7 Hari Terakhir)</h3>
+                <span class="text-[10px] font-bold px-2.5 py-1 rounded-full theme-accent-badge">Harian</span>
+              </div>
+              <canvas id="chart-daily-sales" class="w-full h-44"></canvas>
+            </div>
+
+            <div class="glass-card rounded-2xl p-5 space-y-3">
+              <div class="flex items-center justify-between">
+                <h3 class="font-extrabold text-sm sm:text-base"><i class="fa-solid fa-scale-balanced mr-2" style="color: var(--color-primary);"></i>Grafik Pemasukan vs Pengeluaran</h3>
+                <span class="text-[10px] font-bold px-2.5 py-1 rounded-full theme-accent-badge">Arus Kas</span>
+              </div>
+              <canvas id="chart-cashflow-compare" class="w-full h-44"></canvas>
+            </div>
+
+            <div class="glass-card rounded-2xl p-5 space-y-3">
+              <div class="flex items-center justify-between">
+                <h3 class="font-extrabold text-sm sm:text-base"><i class="fa-solid fa-calendar-days mr-2" style="color: var(--color-primary);"></i>Grafik Penjualan Bulanan</h3>
+                <span class="text-[10px] font-bold px-2.5 py-1 rounded-full theme-accent-badge">Bulanan</span>
+              </div>
+              <canvas id="chart-monthly-sales" class="w-full h-44"></canvas>
+            </div>
+
+            <!-- PRODUK TERLARIS VERTIKAL -->
+            <div class="glass-card rounded-2xl p-5 space-y-4">
+              <div class="flex items-center justify-between">
+                <h3 class="font-extrabold text-sm sm:text-base"><i class="fa-solid fa-trophy mr-2" style="color: var(--color-accent);"></i>Produk Terlaris (Daftar Vertikal)</h3>
+                <span class="text-[10px] font-bold px-2.5 py-1 rounded-full theme-accent-badge">Top Produk</span>
+              </div>
+              <div id="chart-bestseller" class="space-y-3"></div>
+            </div>
+          </div>
+
+          <!-- PERINGATAN STOK, DEADLINE & AKTIVITAS TERBARU -->
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div class="glass-card rounded-2xl p-5 space-y-3">
+              <h4 class="font-extrabold text-sm text-rose-600 dark:text-rose-400"><i class="fa-solid fa-triangle-exclamation mr-1.5"></i>Peringatan Stok Menipis</h4>
+              <div id="warning-stock-list" class="space-y-2 max-h-60 overflow-y-auto text-xs"></div>
+            </div>
+
+            <div class="glass-card rounded-2xl p-5 space-y-3">
+              <h4 class="font-extrabold text-sm text-amber-600 dark:text-amber-400"><i class="fa-solid fa-clock mr-1.5"></i>Deadline Mendekati &amp; Terlambat</h4>
+              <div id="deadline-alerts-list" class="space-y-2 max-h-60 overflow-y-auto text-xs"></div>
+            </div>
+
+            <div class="glass-card rounded-2xl p-5 space-y-3">
+              <h4 class="font-extrabold text-sm"><i class="fa-solid fa-wave-square mr-1.5" style="color: var(--color-primary);"></i>Aktivitas Terbaru</h4>
+              <div id="recent-activity-list" class="space-y-2 max-h-60 overflow-y-auto text-xs"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============================================================== -->
+        <!-- 2. TAB KASIR / PENJUALAN                                       -->
+        <!-- ============================================================== -->
+        <section id="tab-penjualan" class="tab-section hidden space-y-5">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 class="text-xl sm:text-2xl font-extrabold">Kasir &amp; Transaksi Penjualan</h3>
+              <p class="text-xs sm:text-sm opacity-75">Draft pesanan tersimpan otomatis, harga manual per transaksi, promo/diskon, kas harian, dan tombol cepat bayar.</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" onclick="saveCurrentDraftExplicitly()" class="px-3.5 py-2 rounded-xl theme-accent-badge text-xs font-extrabold flex items-center gap-1.5">
+                <i class="fa-solid fa-floppy-disk"></i> Simpan Draft
+              </button>
+              <button type="button" onclick="openDailyCashModal()" class="px-3.5 py-2 rounded-xl glass-card border text-xs font-extrabold flex items-center gap-1.5">
+                <i class="fa-solid fa-vault"></i> Kas Harian &amp; Modal
+              </button>
+              <button type="button" onclick="exportOrdersExcel()" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center gap-1.5 shadow">
+                <i class="fa-solid fa-file-excel"></i> Export Excel
+              </button>
+              <button type="button" onclick="manualRefreshAll('penjualan')" class="px-3.5 py-2 rounded-xl glass-card border text-xs font-extrabold flex items-center gap-1.5">
+                <i class="fa-solid fa-rotate"></i> Refresh Data
+              </button>
+            </div>
+          </div>
+
+          <!-- MULTI-TAB ANTRIAN / DRAFT PESANAN AKTIF -->
+          <div class="glass-card rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2">
+            <div id="pos-tabs-bar" class="flex flex-wrap items-center gap-2"></div>
+            <button type="button" onclick="createNewPosDraftTab()" class="px-3 py-1.5 rounded-xl theme-primary-btn text-xs font-extrabold flex items-center gap-1.5 shadow-sm">
+              <i class="fa-solid fa-plus"></i> Tab Draft Baru
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 xl:grid-cols-12 gap-5">
+            <!-- KATALOG PRODUK CEPAT (KIRI) -->
+            <div class="xl:col-span-7 space-y-4">
+              <div class="glass-card rounded-2xl p-4 space-y-3">
+                <div class="flex flex-col sm:flex-row gap-2">
+                  <div class="relative flex-1">
+                    <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-3 opacity-50 text-xs"></i>
+                    <input type="text" id="pos-product-search" oninput="renderPosCatalog()" placeholder="Cari nama produk, kode barcode, atau kategori..." class="w-full pl-9 pr-3 py-2 rounded-xl bg-white/70 dark:bg-slate-900/70 border text-xs outline-none" style="border-color: var(--color-border);" />
+                  </div>
+                  <select id="pos-category-filter" onchange="renderPosCatalog()" class="px-3 py-2 rounded-xl bg-white/70 dark:bg-slate-900/70 border text-xs font-bold outline-none" style="border-color: var(--color-border);">
+                    <option value="ALL">Semua Kategori</option>
+                  </select>
+                </div>
+
+                <div id="pos-catalog-grid" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 max-h-[540px] overflow-y-auto pr-1"></div>
+              </div>
+            </div>
+
+            <!-- STRUK BELANJA & PEMBAYARAN (KANAN) -->
+            <div class="xl:col-span-5">
+              <div class="glass-card rounded-2xl p-4 sm:p-5 space-y-4 border-t-4" style="border-top-color: var(--color-primary);">
+                <div class="flex items-center justify-between border-b pb-3" style="border-color: var(--color-border);">
+                  <div>
+                    <h4 class="font-black text-base">Struk &amp; Checkout Pesanan</h4>
+                    <p class="text-[11px] opacity-75">Kasir: <span id="pos-cashier-name" class="font-bold">Admin</span> • <span id="pos-order-date"></span></p>
+                  </div>
+                  <button type="button" onclick="clearCurrentPosDraft()" class="text-xs font-bold text-rose-600 hover:underline">Kosongkan</button>
+                </div>
+
+                <!-- INFORMASI TRANSAKSI -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div>
+                    <label class="block font-bold mb-1">Nama Pelanggan <span class="text-rose-500">*</span></label>
+                    <input type="text" id="pos-customer-name" list="pos-customer-datalist" oninput="syncPosDraftFromInputs()" placeholder="Pilih / ketik nama pelanggan..." class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-semibold outline-none" style="border-color: var(--color-border);" />
+                    <datalist id="pos-customer-datalist"></datalist>
+                  </div>
+                  <div>
+                    <label class="block font-bold mb-1">Nomor WhatsApp Pelanggan</label>
+                    <input type="text" id="pos-customer-wa" oninput="syncPosDraftFromInputs()" placeholder="0812xxxxxxxx" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
+                  </div>
+                  <div>
+                    <label class="block font-bold mb-1">Tanggal &amp; Jam Deadline</label>
+                    <input type="datetime-local" id="pos-deadline" onchange="syncPosDraftFromInputs()" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
+                  </div>
+                  <div>
+                    <label class="block font-bold mb-1">Status Produksi Awal</label>
+                    <select id="pos-prod-status" onchange="syncPosDraftFromInputs()" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);">
+                      <option value="Menunggu">Menunggu</option>
+                      <option value="Cetak" selected>Cetak</option>
+                      <option value="Finishing">Finishing</option>
+                      <option value="Siap diambil">Siap diambil</option>
+                      <option value="Pengiriman">Pengiriman</option>
+                      <option value="Selesai">Selesai</option>
+                    </select>
+                  </div>
+                  <div class="sm:col-span-2">
+                    <label class="block font-bold mb-1">Catatan Pesanan</label>
+                    <input type="text" id="pos-order-note" oninput="syncPosDraftFromInputs()" placeholder="Catatan desain, ukuran, finishing, atau pengiriman..." class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
+                  </div>
+                </div>
+
+                <!-- DAFTAR ITEM DIPESAN -->
+                <div class="space-y-2">
+                  <div class="flex items-center justify-between text-xs font-extrabold">
+                    <span>Item Keranjang (Harga &amp; Diskon Manual)</span>
+                    <button type="button" onclick="addCustomManualItemToPos()" class="hover:underline" style="color: var(--color-primary);">+ Item / Jasa Baru</button>
+                  </div>
+                  <div id="pos-cart-items" class="space-y-2 max-h-64 overflow-y-auto pr-1"></div>
+                </div>
+
+                <!-- PROMO / VOUCHER AKTIF -->
+                <div class="flex items-center gap-2 text-xs">
+                  <select id="pos-promo-select" onchange="syncPosDraftFromInputs(); renderPosTotals()" class="flex-1 px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-semibold outline-none" style="border-color: var(--color-border);">
+                    <option value="">-- Tanpa Promo / Diskon Pesanan --</option>
+                  </select>
+                </div>
+
+                <!-- RINGKASAN TOTAL & PEMBAYARAN -->
+                <div class="p-3.5 rounded-2xl border space-y-2.5 text-xs" style="border-color: var(--color-border); background: color-mix(in srgb, var(--color-primary) 5%, transparent);">
+                  <div class="flex justify-between">
+                    <span class="opacity-75">Subtotal:</span>
+                    <span id="pos-subtotal" class="font-bold">Rp 0</span>
+                  </div>
+                  <div class="flex justify-between text-emerald-600 dark:text-emerald-400">
+                    <span>Total Diskon (Item &amp; Promo):</span>
+                    <span id="pos-discount" class="font-bold">- Rp 0</span>
+                  </div>
+                  <div class="flex justify-between text-base font-black border-t pt-2" style="border-color: var(--color-border);">
+                    <span>TOTAL TRANSAKSI:</span>
+                    <span id="pos-grand-total">Rp 0</span>
+                  </div>
+
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                    <div>
+                      <label class="block font-bold mb-1">Metode Pembayaran</label>
+                      <select id="pos-payment-method" onchange="syncPosDraftFromInputs()" class="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border font-bold outline-none" style="border-color: var(--color-border);"></select>
+                    </div>
+                    <div>
+                      <label class="block font-bold mb-1">Nominal Pembayaran / DP (Rp)</label>
+                      <input type="number" id="pos-paid-amount" min="0" oninput="syncPosDraftFromInputs(); renderPosTotals()" placeholder="0" class="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border font-black text-emerald-700 dark:text-emerald-300 outline-none" style="border-color: var(--color-border);" />
+                    </div>
+                  </div>
+
+                  <!-- TOMBOL NOMINAL CEPAT (Rp10.000, Rp20.000, Rp25.000, 50%, UANG PAS, RESET) -->
+                  <div class="space-y-1">
+                    <span class="text-[11px] font-bold opacity-75">Nominal Cepat:</span>
+                    <div class="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+                      <button type="button" onclick="applyQuickPay('10000')" class="py-1.5 px-1 rounded-xl bg-white dark:bg-slate-800 hover:opacity-85 border font-extrabold text-[11px] transition" style="border-color: var(--color-border);">Rp10.000</button>
+                      <button type="button" onclick="applyQuickPay('20000')" class="py-1.5 px-1 rounded-xl bg-white dark:bg-slate-800 hover:opacity-85 border font-extrabold text-[11px] transition" style="border-color: var(--color-border);">Rp20.000</button>
+                      <button type="button" onclick="applyQuickPay('25000')" class="py-1.5 px-1 rounded-xl bg-white dark:bg-slate-800 hover:opacity-85 border font-extrabold text-[11px] transition" style="border-color: var(--color-border);">Rp25.000</button>
+                      <button type="button" onclick="applyQuickPay('50%')" class="py-1.5 px-1 rounded-xl theme-accent-badge font-extrabold text-[11px] transition">50%</button>
+                      <button type="button" onclick="applyQuickPay('exact')" class="py-1.5 px-1 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 font-extrabold text-[11px] transition">Uang Pas</button>
+                      <button type="button" onclick="applyQuickPay('reset')" class="py-1.5 px-1 rounded-xl bg-rose-600/15 text-rose-700 dark:text-rose-300 hover:bg-rose-600/25 font-extrabold text-[11px] transition">Reset</button>
+                    </div>
+                  </div>
+
+                  <div class="grid grid-cols-2 gap-2 pt-1 border-t" style="border-color: var(--color-border);">
+                    <div class="p-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border" style="border-color: var(--color-border);">
+                      <span class="block text-[10px] opacity-70">Sisa Tagihan</span>
+                      <span id="pos-remaining" class="font-black text-rose-600 dark:text-rose-400 text-sm">Rp 0</span>
+                    </div>
+                    <div class="p-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border" style="border-color: var(--color-border);">
+                      <span class="block text-[10px] opacity-70">Kembalian</span>
+                      <span id="pos-change" class="font-black text-emerald-600 dark:text-emerald-400 text-sm">Rp 0</span>
+                    </div>
+                  </div>
+                </div>
+
+                <button type="button" id="pos-submit-btn" onclick="submitPosOrder()" class="w-full py-3.5 rounded-2xl theme-primary-btn font-black text-sm shadow-lg flex items-center justify-center gap-2 transition">
+                  <i class="fa-solid fa-check-circle"></i> Simpan Pesanan &amp; Tampilkan Nota
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============================================================== -->
+        <!-- 3. TAB PESANAN & TAGIHAN (2 KOLOM + PEMBAYARAN GABUNGAN FIFO/MANUAL) -->
+        <!-- ============================================================== -->
+        <section id="tab-pesanan" class="tab-section hidden space-y-6">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 class="text-xl sm:text-2xl font-extrabold">Pesanan, Tagihan &amp; Pembayaran Gabungan</h3>
+              <p class="text-xs sm:text-sm opacity-75">Kelola status produksi, edit/batalkan dengan reversal stok, histori harga transaksi, dan pembayaran gabungan (FIFO, per pesanan, atau manual).</p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" onclick="exportOrdersExcel()" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center gap-1.5 shadow">
+                <i class="fa-solid fa-file-excel"></i> Export Excel
+              </button>
+              <button type="button" onclick="manualRefreshAll('pesanan')" class="px-3.5 py-2 rounded-xl glass-card border text-xs font-extrabold flex items-center gap-1.5">
+                <i class="fa-solid fa-rotate"></i> Refresh Data
+              </button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+            <!-- KOLOM KIRI (7 KOLOM): TABEL PESANAN & HISTORI HARGA TRANSAKSI -->
+            <div class="xl:col-span-7 space-y-6">
+              <div class="glass-card rounded-2xl p-4 sm:p-5 space-y-4">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <h4 class="font-extrabold text-base"><i class="fa-solid fa-list-check mr-2" style="color: var(--color-primary);"></i>Daftar Pesanan &amp; Tagihan</h4>
+                  <div class="flex flex-wrap gap-2">
+                    <input type="text" id="order-search-input" oninput="ordersPage=1; renderOrdersTable()" placeholder="Cari No. Order / Pelanggan / Kasir..." class="px-3 py-1.5 rounded-xl bg-white/80 dark:bg-slate-900/80 border text-xs outline-none" style="border-color: var(--color-border);" />
+                    <select id="order-status-filter" onchange="ordersPage=1; renderOrdersTable()" class="px-3 py-1.5 rounded-xl bg-white/80 dark:bg-slate-900/80 border text-xs font-bold outline-none" style="border-color: var(--color-border);">
+                      <option value="ALL">Semua Tagihan</option>
+                      <option value="UNPAID">Belum Lunas / DP / Cicilan</option>
+                      <option value="PAID">Lunas</option>
+                      <option value="CANCELLED">Dibatalkan</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="overflow-x-auto">
+                  <table class="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr class="border-b" style="border-color: var(--color-border); background: color-mix(in srgb, var(--color-primary) 10%, transparent);">
+                        <th class="p-2.5 rounded-tl-xl">No. Pesanan</th>
+                        <th class="p-2.5">Tanggal &amp; Deadline</th>
+                        <th class="p-2.5">Pelanggan &amp; Kasir</th>
+                        <th class="p-2.5">Total / Dibayar / Sisa</th>
+                        <th class="p-2.5">Status</th>
+                        <th class="p-2.5 rounded-tr-xl text-center">Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody id="orders-table-body" class="divide-y" style="border-color: var(--color-border);"></tbody>
+                  </table>
+                </div>
+                <div id="orders-pagination" class="flex items-center justify-between text-xs pt-2"></div>
+              </div>
+
+              <!-- HISTORI HARGA TRANSAKSI PERMANEN -->
+              <div class="glass-card rounded-2xl p-4 sm:p-5 space-y-3">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <h4 class="font-extrabold text-sm"><i class="fa-solid fa-clock-rotate-left mr-1.5" style="color: var(--color-primary);"></i>Histori Harga Item Transaksi</h4>
+                    <p class="text-[11px] opacity-70">Harga yang tersimpan saat transaksi tidak berubah meski harga dasar produk diubah.</p>
+                  </div>
+                  <input type="text" id="history-item-search" oninput="renderOrderedItemsHistoryTable()" placeholder="Cari pelanggan / produk / no. order..." class="px-3 py-1.5 rounded-xl bg-white/80 dark:bg-slate-900/80 border text-xs outline-none" style="border-color: var(--color-border);" />
+                </div>
+                <div class="overflow-x-auto max-h-64">
+                  <table class="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr class="border-b" style="border-color: var(--color-border); background: color-mix(in srgb, var(--color-primary) 8%, transparent);">
+                        <th class="p-2 rounded-tl-xl">Tanggal &amp; Order</th>
+                        <th class="p-2">Pelanggan</th>
+                        <th class="p-2">Produk</th>
+                        <th class="p-2">Jumlah</th>
+                        <th class="p-2 rounded-tr-xl text-right">Harga Transaksi</th>
+                      </tr>
+                    </thead>
+                    <tbody id="ordered-items-history-body" class="divide-y" style="border-color: var(--color-border);"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <!-- KOLOM KANAN (5 KOLOM): PEMBAYARAN GABUNGAN PELANGGAN & INVOICE GABUNGAN -->
+            <div class="xl:col-span-5">
+              <div class="glass-card rounded-2xl p-4 sm:p-5 space-y-4 border-t-4 border-t-rose-500 sticky top-20">
+                <div class="border-b pb-3" style="border-color: var(--color-border);">
+                  <h4 class="font-black text-base"><i class="fa-solid fa-hand-holding-dollar text-rose-500 mr-2"></i>Pembayaran &amp; Alokasi Tagihan Pelanggan</h4>
+                  <p class="text-[11px] opacity-75">Mendukung pembayaran 1 pesanan, sebagian total tagihan, lunasi semua, alokasi FIFO pesanan tertua, atau alokasi manual prioritas.</p>
+                </div>
+
+                <form id="auto-debt-pay-form" onsubmit="processAutoDebtPayment(event)" class="space-y-3.5 text-xs">
+                  <div>
+                    <label class="block font-bold mb-1">1. Pilih Pelanggan</label>
+                    <select id="debt-customer-select" onchange="renderCustomerDebtBreakdown()" class="w-full px-3 py-2.5 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);"></select>
+                  </div>
+
+                  <!-- RINGKASAN TAGIHAN PELANGGAN -->
+                  <div id="debt-customer-summary-box" class="p-3 rounded-2xl bg-rose-500/10 border border-rose-500/30 space-y-1.5">
+                    <div class="flex justify-between items-center">
+                      <span class="font-bold">Total Sisa Tagihan Pelanggan:</span>
+                      <span id="debt-customer-total-rem" class="text-base font-black text-rose-600 dark:text-rose-400">Rp 0</span>
+                    </div>
+                    <div id="debt-customer-orders-list" class="space-y-1 max-h-36 overflow-y-auto pt-1 border-t border-rose-500/20 text-[11px]"></div>
+                  </div>
+
+                  <div>
+                    <label class="block font-bold mb-1">2. Metode Alokasi Pembayaran</label>
+                    <select id="debt-pay-mode" onchange="onDebtModeChanged()" class="w-full px-3 py-2.5 rounded-xl bg-white dark:bg-slate-900 border font-bold outline-none" style="border-color: var(--color-border);">
+                      <option value="fifo_all">Alokasi Otomatis FIFO (Pesanan Tertua Dulu)</option>
+                      <option value="partial_all">Bayar Sebagian dari Total Tagihan (FIFO)</option>
+                      <option value="single">Bayar Satu Pesanan Tertentu</option>
+                      <option value="full_all">Lunasi Seluruh Tagihan (100%)</option>
+                      <option value="manual_priority">Alokasi Manual per Pesanan</option>
+                    </select>
+                  </div>
+
+                  <div id="debt-single-order-wrapper" class="hidden">
+                    <label class="block font-bold mb-1">Pilih Pesanan yang Dibayar</label>
+                    <select id="debt-single-order-select" onchange="previewDebtAllocationCalc()" class="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border font-bold outline-none" style="border-color: var(--color-border);"></select>
+                  </div>
+
+                  <div id="debt-manual-alloc-wrapper" class="hidden p-3 rounded-2xl border space-y-2" style="border-color: var(--color-border);">
+                    <div class="font-bold">Input Nominal Alokasi per Pesanan:</div>
+                    <div id="debt-manual-alloc-inputs" class="space-y-1.5 max-h-40 overflow-y-auto"></div>
+                  </div>
+
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label class="block font-bold mb-1">3. Nominal Pembayaran (Rp)</label>
+                      <input type="number" id="debt-pay-amount" min="0" oninput="previewDebtAllocationCalc()" placeholder="Contoh: 25000" class="w-full px-3 py-2.5 rounded-xl bg-white dark:bg-slate-900 border font-black text-emerald-700 dark:text-emerald-300 outline-none" style="border-color: var(--color-border);" />
+                    </div>
+                    <div>
+                      <label class="block font-bold mb-1">Metode Pembayaran</label>
+                      <select id="debt-pay-method" class="w-full px-3 py-2.5 rounded-xl bg-white dark:bg-slate-900 border font-bold outline-none" style="border-color: var(--color-border);"></select>
+                    </div>
+                  </div>
+
+                  <div class="flex flex-wrap gap-1.5">
+                    <button type="button" onclick="fillFullCustomerDebt()" class="px-3 py-1.5 rounded-xl bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 font-extrabold hover:bg-emerald-600/25 transition">
+                      Lunasi Semua Tagihan
+                    </button>
+                    <button type="button" onclick="openCombinedInvoiceModal()" class="px-3 py-1.5 rounded-xl theme-accent-badge font-extrabold transition">
+                      <i class="fa-solid fa-file-invoice mr-1"></i> Invoice Gabungan Pelanggan
+                    </button>
+                  </div>
+
+                  <!-- SIMULASI REAL-TIME PEMOTONGAN & ALOKASI -->
+                  <div class="p-3 rounded-2xl border space-y-1.5" style="border-color: var(--color-border); background: color-mix(in srgb, var(--color-primary) 5%, transparent);">
+                    <div class="font-extrabold flex items-center gap-1.5">
+                      <i class="fa-solid fa-wand-sparkles" style="color: var(--color-primary);"></i> Simulasi Alokasi &amp; Sisa Tagihan:
+                    </div>
+                    <div id="debt-sim-lines" class="text-[11px] opacity-90 space-y-1">
+                      Pilih pelanggan dan masukkan nominal bayar untuk melihat simulasi.
+                    </div>
+                  </div>
+
+                  <button type="submit" id="debt-pay-submit-btn" class="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs sm:text-sm shadow-lg flex items-center justify-center gap-2 transition">
+                    <i class="fa-solid fa-circle-check"></i> Proses Pembayaran &amp; Cetak Invoice Gabungan
+                  </button>
+                </form>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============================================================== -->
+        <!-- 4. TAB LAPORAN PENJUALAN (ADMIN ONLY)                          -->
+        <!-- ============================================================== -->
+        <section id="tab-penjualan_lap" class="tab-section hidden space-y-6">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 class="text-xl sm:text-2xl font-extrabold">Laporan Penjualan (Khusus Admin)</h3>
+              <p class="text-xs sm:text-sm opacity-75">Filter berdasarkan tanggal, pelanggan, produk, kode produk, nomor pesanan, kasir, status pembayaran, dan status produksi.</p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" onclick="exportSalesReportExcel()" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center gap-1.5 shadow">
+                <i class="fa-solid fa-file-excel"></i> Export Excel
+              </button>
+              <button type="button" onclick="printSalesReportPdf()" class="px-3.5 py-2 rounded-xl theme-primary-btn text-xs font-extrabold flex items-center gap-1.5 shadow">
+                <i class="fa-solid fa-file-pdf"></i> Export PDF / Print
+              </button>
+              <button type="button" onclick="manualRefreshAll('penjualan_lap')" class="px-3.5 py-2 rounded-xl glass-card border text-xs font-extrabold flex items-center gap-1.5">
+                <i class="fa-solid fa-rotate"></i> Refresh Data
+              </button>
+            </div>
+          </div>
+
+          <!-- RINGKASAN KPI LAPORAN PENJUALAN -->
+          <div class="grid grid-cols-2 lg:grid-cols-5 gap-3">
+            <div class="glass-card rounded-2xl p-3.5">
+              <span class="text-[11px] font-bold opacity-70">Jumlah Transaksi</span>
+              <h4 id="srep-kpi-count" class="text-lg sm:text-xl font-black mt-0.5">0</h4>
+            </div>
+            <div class="glass-card rounded-2xl p-3.5">
+              <span class="text-[11px] font-bold opacity-70">Total Penjualan</span>
+              <h4 id="srep-kpi-omzet" class="text-lg sm:text-xl font-black mt-0.5" style="color: var(--color-primary);">Rp 0</h4>
+            </div>
+            <div class="glass-card rounded-2xl p-3.5">
+              <span class="text-[11px] font-bold opacity-70">Pembayaran Diterima</span>
+              <h4 id="srep-kpi-paid" class="text-lg sm:text-xl font-black text-emerald-600 dark:text-emerald-400 mt-0.5">Rp 0</h4>
+            </div>
+            <div class="glass-card rounded-2xl p-3.5">
+              <span class="text-[11px] font-bold opacity-70">Total Piutang</span>
+              <h4 id="srep-kpi-rem" class="text-lg sm:text-xl font-black text-rose-600 dark:text-rose-400 mt-0.5">Rp 0</h4>
+            </div>
+            <div class="glass-card rounded-2xl p-3.5 col-span-2 lg:col-span-1">
+              <span class="text-[11px] font-bold opacity-70">Produk Terlaris</span>
+              <h4 id="srep-kpi-top" class="text-sm font-black mt-1 truncate">-</h4>
+            </div>
+          </div>
+
+          <div class="glass-card rounded-2xl p-4 sm:p-5 space-y-4">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              <div>
+                <label class="block font-bold mb-1">Pelanggan / No. Pesanan</label>
+                <input type="text" id="sales-search-buyer" oninput="salesReportPage=1; renderSalesReportTable()" placeholder="Nama pelanggan atau GG-..." class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
+              </div>
+              <div>
+                <label class="block font-bold mb-1">Produk / Kode Produk</label>
+                <input type="text" id="sales-search-item" oninput="salesReportPage=1; renderSalesReportTable()" placeholder="Nama atau kode produk..." class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
+              </div>
+              <div>
+                <label class="block font-bold mb-1">Nama Kasir</label>
+                <input type="text" id="sales-search-cashier" oninput="salesReportPage=1; renderSalesReportTable()" placeholder="Nama kasir..." class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
+              </div>
+              <div>
+                <label class="block font-bold mb-1">Jumlah / Qty Item</label>
+                <input type="text" id="sales-search-qty" oninput="salesReportPage=1; renderSalesReportTable()" placeholder="Misal: 5, 100..." class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
+              </div>
+              <div>
+                <label class="block font-bold mb-1">Tanggal Mulai</label>
+                <input type="date" id="sales-search-date-from" onchange="salesReportPage=1; renderSalesReportTable()" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
+              </div>
+              <div>
+                <label class="block font-bold mb-1">Tanggal Akhir</label>
+                <input type="date" id="sales-search-date-to" onchange="salesReportPage=1; renderSalesReportTable()" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
+              </div>
+              <div>
+                <label class="block font-bold mb-1">Status Pembayaran</label>
+                <select id="sales-search-paystatus" onchange="salesReportPage=1; renderSalesReportTable()" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);">
+                  <option value="ALL">Semua Status Bayar</option>
+                  <option value="Lunas">Lunas</option>
+                  <option value="Belum Bayar">Belum Bayar</option>
+                  <option value="DP">DP</option>
+                  <option value="Cicilan">Cicilan</option>
+                </select>
+              </div>
+              <div>
+                <label class="block font-bold mb-1">Status Produksi</label>
+                <select id="sales-search-prodstatus" onchange="salesReportPage=1; renderSalesReportTable()" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);">
+                  <option value="ALL">Semua Status Produksi</option>
+                  <option value="Menunggu">Menunggu</option>
+                  <option value="Cetak">Cetak</option>
+                  <option value="Finishing">Finishing</option>
+                  <option value="Siap diambil">Siap diambil</option>
+                  <option value="Pengiriman">Pengiriman</option>
+                  <option value="Selesai">Selesai</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="flex justify-end">
+              <button type="button" onclick="resetSalesReportFilters()" class="text-xs font-bold hover:underline" style="color: var(--color-primary);">Reset Semua Filter</button>
+            </div>
+
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr class="border-b" style="border-color: var(--color-border); background: color-mix(in srgb, var(--color-primary) 10%, transparent);">
+                    <th class="p-2.5 rounded-tl-xl">No. Order &amp; Tanggal</th>
+                    <th class="p-2.5">Pelanggan &amp; Kasir</th>
+                    <th class="p-2.5">Produk, Jumlah &amp; Harga</th>
+                    <th class="p-2.5 text-right">Total</th>
+                    <th class="p-2.5 text-right">Dibayar</th>
+                    <th class="p-2.5 text-right">Sisa</th>
+                    <th class="p-2.5">Status</th>
+                    <th class="p-2.5 rounded-tr-xl text-center">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody id="sales-report-table-body" class="divide-y" style="border-color: var(--color-border);"></tbody>
+              </table>
+            </div>
+            <div id="sales-report-pagination" class="flex items-center justify-between text-xs pt-2"></div>
+          </div>
+        </section>
+
+        <!-- ============================================================== -->
+        <!-- 5. TAB PRODUK & BARCODE (ADMIN ONLY)                           -->
+        <!-- ============================================================== -->
+        <section id="tab-produk" class="tab-section hidden space-y-6">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 class="text-xl sm:text-2xl font-extrabold">Produk &amp; Barcode (Khusus Admin)</h3>
+              <p class="text-xs sm:text-sm opacity-75">Upload foto produk (HP/komputer), barcode otomatis, satuan lengkap, minimum stok, dan histori pergerakan stok.</p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" onclick="toggleProductForm()" class="px-4 py-2 rounded-xl theme-primary-btn text-xs font-extrabold flex items-center gap-1.5 shadow">
+                <i class="fa-solid fa-plus"></i> Tambah Produk
+              </button>
+              <button type="button" onclick="exportProductsExcel()" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center gap-1.5 shadow">
+                <i class="fa-solid fa-file-excel"></i> Export Excel
+              </button>
+              <button type="button" onclick="manualRefreshAll('produk')" class="px-3.5 py-2 rounded-xl glass-card border text-xs font-extrabold flex items-center gap-1.5">
+                <i class="fa-solid fa-rotate"></i> Refresh Data
+              </button>
+            </div>
+          </div>
+
+          <!-- FORM TAMBAH / EDIT PRODUK -->
+          <div id="product-form-card" class="hidden glass-card rounded-2xl p-5 border-t-4 space-y-4" style="border-top-color: var(--color-primary);">
+            <div class="flex items-center justify-between">
+              <h4 id="product-form-title" class="font-extrabold text-base">Tambah Produk Baru</h4>
+              <button type="button" onclick="toggleProductForm(false)" class="text-xs font-bold text-rose-600 hover:underline">Tutup Form</button>
+            </div>
+            <form id="product-form" onsubmit="saveProductForm(event)" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
+              <input type="hidden" id="prod-edit-id" />
+              <input type="hidden" id="prod-image-data" />
+
+              <!-- UPLOAD FOTO PRODUK (PILIH GAMBAR / PREVIEW / GANTI / HAPUS) -->
+              <div class="sm:col-span-2 lg:col-span-3 p-3.5 rounded-2xl border flex flex-col sm:flex-row items-center gap-4" style="border-color: var(--color-border);">
+                <img id="prod-image-preview" src="https://placehold.co/110x110/7C3AED/FFFFFF?text=Produk" onerror="this.src='https://placehold.co/110x110/7C3AED/FFFFFF?text=Produk'" class="w-24 h-24 rounded-2xl object-cover border shrink-0" style="border-color: var(--color-border);" />
+                <div class="flex-1 space-y-2 text-center sm:text-left">
+                  <div class="font-extrabold">Foto Produk (JPG, JPEG, PNG, WEBP • Maks 2 MB)</div>
+                  <div class="flex flex-wrap justify-center sm:justify-start gap-2">
+                    <label class="px-3 py-1.5 rounded-xl theme-primary-btn font-bold cursor-pointer">
+                      <i class="fa-solid fa-image mr-1"></i> Pilih Gambar / Upload
+                      <input type="file" id="prod-file-input" accept="image/jpeg,image/jpg,image/png,image/webp" onchange="handleProductImageFileChange(event)" class="hidden" />
+                    </label>
+                    <button type="button" onclick="document.getElementById('prod-file-input').click()" class="px-3 py-1.5 rounded-xl border font-bold" style="border-color: var(--color-border);">Ganti</button>
+                    <button type="button" onclick="clearProductImageSelection()" class="px-3 py-1.5 rounded-xl bg-rose-600/15 text-rose-600 font-bold">Hapus</button>
+                  </div>
+                  <div id="prod-upload-status" class="text-[11px] opacity-75">Tersimpan permanen ke database &amp; Supabase Storage (jika terkonfigurasi).</div>
+                </div>
+              </div>
+
+              <div>
+                <label class="block font-bold mb-1">Nama Produk *</label>
+                <input type="text" id="prod-name" required placeholder="Contoh: Spanduk Flexi 280gr" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
+              </div>
+              <div>
+                <label class="block font-bold mb-1">Kode Otomatis / Barcode *</label>
+                <div class="flex gap-1.5">
+                  <input type="text" id="prod-code" required placeholder="GG-PRD-001" class="flex-1 px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-mono outline-none" style="border-color: var(--color-border);" />
+                  <button type="button" onclick="generateRandomProductCode()" class="px-3 py-2 rounded-xl theme-primary-btn font-bold">Auto</button>
+                </div>
+              </div>
+              <div>
+                <label class="block font-bold mb-1">Tipe Item</label>
+                <select id="prod-is-service" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);">
+                  <option value="0">Produk Fisik (Mengurangi Stok)</option>
+                  <option value="1">Jasa / Desain (Tidak Mengurangi Stok)</option>
+                </select>
+              </div>
+              <div>
+                <label class="block font-bold mb-1">Harga Jual (Rp) *</label>
+                <input type="number" id="prod-price" required min="0" placeholder="25000" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);" />
+              </div>
+              <div>
+                <label class="block font-bold mb-1">Harga Modal (Rp) *</label>
+                <input type="number" id="prod-cost" required min="0" value="0" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);" />
+              </div>
+              <div>
+                <label class="block font-bold mb-1">Satuan *</label>
+                <div class="flex gap-1.5">
+                  <select id="prod-unit" onchange="toggleCustomUnitInput()" class="flex-1 px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);">
+                    <option value="Pcs">Pcs</option>
+                    <option value="Rim">Rim</option>
+                    <option value="Dus">Dus</option>
+                    <option value="Lusin">Lusin</option>
+                    <option value="Meter">Meter</option>
+                    <option value="Lembar">Lembar</option>
+                    <option value="Paket">Paket</option>
+                    <option value="Centimeter">Centimeter</option>
+                    <option value="Buku">Buku</option>
+                    <option value="Custom">Satuan Custom...</option>
+                  </select>
+                  <input type="text" id="prod-unit-custom" placeholder="Satuan custom" class="hidden w-28 px-2.5 py-2 rounded-xl bg-white dark:bg-slate-800 border outline-none" style="border-color: var(--color-border);" />
+                </div>
+              </div>
+              <div>
+                <label class="block font-bold mb-1">Kategori</label>
+                <div class="flex gap-1.5">
+                  <select id="prod-category" class="flex-1 px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);"></select>
+                  <button type="button" onclick="quickAddProductCategory()" title="Tambah Kategori" class="px-3 py-2 rounded-xl theme-primary-btn font-bold">+</button>
+                </div>
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <div>
+                  <label class="block font-bold mb-1">Stok</label>
+                  <input type="number" id="prod-stock" min="0" value="0" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);" />
+                </div>
+                <div>
+                  <label class="block font-bold mb-1">Minimum Stok</label>
+                  <input type="number" id="prod-min-stock" min="0" value="15" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);" />
+                </div>
+              </div>
+              <div>
+                <label class="block font-bold mb-1">Deskripsi Produk</label>
+                <input type="text" id="prod-desc" placeholder="Spesifikasi bahan / ukuran..." class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
+              </div>
+
+              <div class="sm:col-span-2 lg:col-span-3 flex justify-end gap-2">
+                <button type="button" onclick="toggleProductForm(false)" class="px-4 py-2 rounded-xl border font-bold" style="border-color: var(--color-border);">Batal</button>
+                <button type="submit" class="px-5 py-2 rounded-xl theme-primary-btn font-extrabold shadow">Simpan Produk</button>
+              </div>
+            </form>
+          </div>
+
+          <!-- TABEL DATA PRODUK -->
+          <div class="glass-card rounded-2xl p-4 sm:p-5 space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <input type="text" id="prod-search-input" oninput="productsPage=1; renderProductsTable()" placeholder="Cari nama produk, kode barcode, atau kategori..." class="w-full sm:w-80 px-3.5 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border text-xs outline-none" style="border-color: var(--color-border);" />
+              <span id="prod-count-label" class="text-xs font-bold opacity-75">0 Produk</span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr class="border-b" style="border-color: var(--color-border); background: color-mix(in srgb, var(--color-primary) 10%, transparent);">
+                    <th class="p-2.5 rounded-tl-xl">Produk</th>
+                    <th class="p-2.5">Kode / Barcode</th>
+                    <th class="p-2.5">Kategori</th>
+                    <th class="p-2.5">Stok (Min)</th>
+                    <th class="p-2.5">Modal / Jual</th>
+                    <th class="p-2.5 rounded-tr-xl text-center">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody id="products-table-body" class="divide-y" style="border-color: var(--color-border);"></tbody>
+              </table>
+            </div>
+            <div id="products-pagination" class="flex items-center justify-between text-xs pt-2"></div>
+          </div>
+
+          <!-- HISTORI PERGERAKAN STOK -->
+          <div class="glass-card rounded-2xl p-4 sm:p-5 space-y-3">
+            <h4 class="font-extrabold text-sm"><i class="fa-solid fa-arrows-left-right mr-1.5" style="color: var(--color-primary);"></i>Histori Pergerakan Stok</h4>
+            <div class="overflow-x-auto max-h-52">
+              <table class="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr class="border-b" style="border-color: var(--color-border); background: color-mix(in srgb, var(--color-primary) 8%, transparent);">
+                    <th class="p-2 rounded-tl-xl">Tanggal</th>
+                    <th class="p-2">Produk</th>
+                    <th class="p-2">Jenis</th>
+                    <th class="p-2">Perubahan</th>
+                    <th class="p-2 rounded-tr-xl">Keterangan</th>
+                  </tr>
+                </thead>
+                <tbody id="stock-movements-body" class="divide-y" style="border-color: var(--color-border);"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============================================================== -->
+        <!-- 6. TAB CUSTOMER / PEMBELI (REGISTRASI & HISTORI TRANSAKSI)     -->
+        <!-- ============================================================== -->
+        <section id="tab-customer" class="tab-section hidden space-y-6">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 class="text-xl sm:text-2xl font-extrabold">Customer / Pembeli</h3>
+              <p class="text-xs sm:text-sm opacity-75">Kelola pelanggan, filter periode tanggal, serta pisahkan tampilan Registrasi Pelanggan dan Histori Transaksi Pelanggan.</p>
+            </div>
+            <button type="button" onclick="manualRefreshAll('customer')" class="self-start px-3.5 py-2 rounded-xl glass-card border text-xs font-extrabold flex items-center gap-1.5">
+              <i class="fa-solid fa-rotate"></i> Refresh Data
+            </button>
+          </div>
+
+          <!-- FILTER TANGGAL & FILTER CEPAT -->
+          <div class="glass-card rounded-2xl p-4 space-y-3 text-xs">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap gap-1.5">
+                <button type="button" onclick="applyCustomerQuickDate('today')" class="px-2.5 py-1 rounded-lg border font-bold" style="border-color: var(--color-border);">Hari ini</button>
+                <button type="button" onclick="applyCustomerQuickDate('yesterday')" class="px-2.5 py-1 rounded-lg border font-bold" style="border-color: var(--color-border);">Kemarin</button>
+                <button type="button" onclick="applyCustomerQuickDate('7d')" class="px-2.5 py-1 rounded-lg border font-bold" style="border-color: var(--color-border);">7 hari terakhir</button>
+                <button type="button" onclick="applyCustomerQuickDate('month')" class="px-2.5 py-1 rounded-lg border font-bold" style="border-color: var(--color-border);">Bulan ini</button>
+                <button type="button" onclick="applyCustomerQuickDate('last_month')" class="px-2.5 py-1 rounded-lg border font-bold" style="border-color: var(--color-border);">Bulan lalu</button>
+                <button type="button" onclick="applyCustomerQuickDate('year')" class="px-2.5 py-1 rounded-lg border font-bold" style="border-color: var(--color-border);">Tahun ini</button>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <input type="date" id="cust-date-start" class="px-2.5 py-1.5 rounded-xl bg-white/80 dark:bg-slate-900/80 border" style="border-color: var(--color-border);" />
+                <span>s/d</span>
+                <input type="date" id="cust-date-end" class="px-2.5 py-1.5 rounded-xl bg-white/80 dark:bg-slate-900/80 border" style="border-color: var(--color-border);" />
+                <button type="button" onclick="renderCustomerSubViews()" class="px-3 py-1.5 rounded-xl theme-primary-btn font-bold">Tampilkan</button>
+                <button type="button" onclick="resetCustomerDateFilter()" class="px-3 py-1.5 rounded-xl border font-bold" style="border-color: var(--color-border);">Reset</button>
+              </div>
+            </div>
+
+            <!-- SUB-TAMPILAN TERPISAH: A. REGISTRASI PELANGGAN & B. HISTORI TRANSAKSI -->
+            <div class="flex gap-2 pt-1 border-t" style="border-color: var(--color-border);">
+              <button type="button" id="cust-subtab-reg" onclick="switchCustomerSubtab('reg')" class="px-4 py-2 rounded-xl theme-primary-btn font-extrabold">A. Daftar Registrasi Pelanggan</button>
+              <button type="button" id="cust-subtab-trx" onclick="switchCustomerSubtab('trx')" class="px-4 py-2 rounded-xl border font-extrabold" style="border-color: var(--color-border);">B. Histori Transaksi Pelanggan</button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div class="lg:col-span-4 glass-card rounded-2xl p-5 space-y-4">
+              <h4 id="cust-form-title" class="font-extrabold text-base">Tambah / Edit Pelanggan</h4>
+              <form onsubmit="saveCustomerForm(event)" class="space-y-3 text-xs">
+                <input type="hidden" id="cust-edit-id" />
+                <div>
+                  <label class="block font-bold mb-1">Nama Pelanggan *</label>
+                  <input type="text" id="cust-name" required placeholder="Nama Pelanggan / Instansi" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
+                </div>
+                <div>
+                  <label class="block font-bold mb-1">Nomor WhatsApp *</label>
+                  <input type="text" id="cust-wa" required placeholder="0812xxxxxxxx" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
+                </div>
+                <div>
+                  <label class="block font-bold mb-1">Alamat (Opsional)</label>
+                  <input type="text" id="cust-address" placeholder="Alamat pelanggan..." class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
+                </div>
+                <div>
+                  <label class="block font-bold mb-1">Catatan</label>
+                  <input type="text" id="cust-note" placeholder="Catatan khusus pelanggan..." class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
+                </div>
+                <div class="flex gap-2">
+                  <button type="submit" class="flex-1 py-2.5 rounded-xl theme-primary-btn font-extrabold">Simpan</button>
+                  <button type="button" onclick="resetCustomerForm()" class="px-4 py-2.5 rounded-xl border font-bold" style="border-color: var(--color-border);">Batal</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="lg:col-span-8 glass-card rounded-2xl p-5 space-y-4">
+              <input type="text" id="cust-search-input" oninput="customersPage=1; renderCustomerSubViews()" placeholder="Cari nama, nomor WA, atau alamat pelanggan..." class="w-full sm:w-80 px-3.5 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border text-xs outline-none" style="border-color: var(--color-border);" />
+
+              <!-- A. TABEL REGISTRASI PELANGGAN -->
+              <div id="cust-panel-reg" class="space-y-3">
+                <div class="overflow-x-auto">
+                  <table class="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr class="border-b" style="border-color: var(--color-border); background: color-mix(in srgb, var(--color-primary) 10%, transparent);">
+                        <th class="p-2.5 rounded-tl-xl">Tgl Daftar &amp; Nama</th>
+                        <th class="p-2.5">WhatsApp &amp; Alamat</th>
+                        <th class="p-2.5">Total Order / Tagihan</th>
+                        <th class="p-2.5 rounded-tr-xl text-center">Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody id="customers-table-body" class="divide-y" style="border-color: var(--color-border);"></tbody>
+                  </table>
+                </div>
+                <div id="customers-pagination" class="flex items-center justify-between text-xs pt-2"></div>
+              </div>
+
+              <!-- B. TABEL HISTORI TRANSAKSI PELANGGAN -->
+              <div id="cust-panel-trx" class="hidden space-y-3">
+                <div class="overflow-x-auto">
+                  <table class="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr class="border-b" style="border-color: var(--color-border); background: color-mix(in srgb, var(--color-primary) 10%, transparent);">
+                        <th class="p-2.5 rounded-tl-xl">Tanggal &amp; No. Order</th>
+                        <th class="p-2.5">Pelanggan</th>
+                        <th class="p-2.5">Item Pesanan</th>
+                        <th class="p-2.5 text-right">Total / Sisa</th>
+                        <th class="p-2.5 rounded-tr-xl text-center">Nota</th>
+                      </tr>
+                    </thead>
+                    <tbody id="customer-trx-history-body" class="divide-y" style="border-color: var(--color-border);"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============================================================== -->
+        <!-- 7. TAB KULAKAN / PEMBELIAN (ADMIN ONLY)                        -->
+        <!-- ============================================================== -->
+        <section id="tab-kulakan" class="tab-section hidden space-y-6">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 class="text-xl sm:text-2xl font-extrabold">Kulakan / Pembelian Stok (Khusus Admin)</h3>
+              <p class="text-xs sm:text-sm opacity-75">Menambah stok otomatis, penyesuaian selisih saat edit/pembatalan tanpa duplikasi, serta tunai/kredit.</p>
+            </div>
+            <div class="flex gap-2">
+              <button type="button" onclick="exportKulakanExcel()" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center gap-1.5 shadow">
+                <i class="fa-solid fa-file-excel"></i> Export Excel
+              </button>
+              <button type="button" onclick="manualRefreshAll('kulakan')" class="px-3.5 py-2 rounded-xl glass-card border text-xs font-extrabold flex items-center gap-1.5">
+                <i class="fa-solid fa-rotate"></i> Refresh Data
+              </button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div class="lg:col-span-4 glass-card rounded-2xl p-5 space-y-4">
+              <h4 id="kulakan-form-title" class="font-extrabold text-base">Input / Edit Pembelian</h4>
+              <form onsubmit="saveKulakanForm(event)" class="space-y-3 text-xs">
+                <input type="hidden" id="kulakan-edit-id" />
+                <div>
+                  <label class="block font-bold mb-1">Produk (atau Input Manual)</label>
+                  <select id="kulakan-product-select" onchange="onKulakanProductChange()" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);"></select>
+                </div>
+                <div id="kulakan-manual-name-wrap" class="hidden">
+                  <label class="block font-bold mb-1">Nama Produk Manual *</label>
+                  <input type="text" id="kulakan-manual-name" placeholder="Nama bahan percetakan" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
+                </div>
+                <div>
+                  <label class="block font-bold mb-1">Supplier</label>
+                  <select id="kulakan-supplier-select" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);"></select>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                  <div>
+                    <label class="block font-bold mb-1">Jumlah *</label>
+                    <input type="number" id="kulakan-qty" required min="1" value="1" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);" />
+                  </div>
+                  <div>
+                    <label class="block font-bold mb-1">Harga Modal Satuan (Rp)</label>
+                    <input type="number" id="kulakan-unit-cost" min="0" value="0" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);" />
+                  </div>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                  <div>
+                    <label class="block font-bold mb-1">Total Pembelian (Rp) *</label>
+                    <input type="number" id="kulakan-total" required min="0" placeholder="150000" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);" />
+                  </div>
+                  <div>
+                    <label class="block font-bold mb-1">Status Pembayaran</label>
+                    <select id="kulakan-pay-type" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);">
+                      <option value="Tunai">Tunai (Lunas)</option>
+                      <option value="Kredit">Kredit (Utang Supplier)</option>
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <label class="block font-bold mb-1">Catatan</label>
+                  <input type="text" id="kulakan-note" placeholder="No. faktur / catatan..." class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
+                </div>
+                <div class="flex gap-2">
+                  <button type="submit" class="flex-1 py-2.5 rounded-xl theme-primary-btn font-extrabold">Simpan Pembelian</button>
+                  <button type="button" onclick="resetKulakanForm()" class="px-4 py-2.5 rounded-xl border font-bold" style="border-color: var(--color-border);">Batal</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="lg:col-span-8 glass-card rounded-2xl p-5 space-y-4">
+              <input type="text" id="kulakan-search-input" oninput="kulakanPage=1; renderKulakanView()" placeholder="Cari no. pembelian, produk, atau supplier..." class="w-full sm:w-80 px-3.5 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border text-xs outline-none" style="border-color: var(--color-border);" />
+              <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr class="border-b" style="border-color: var(--color-border); background: color-mix(in srgb, var(--color-primary) 10%, transparent);">
+                      <th class="p-2.5 rounded-tl-xl">No. &amp; Tanggal</th>
+                      <th class="p-2.5">Produk &amp; Supplier</th>
+                      <th class="p-2.5">Jumlah</th>
+                      <th class="p-2.5">Total / Status</th>
+                      <th class="p-2.5 rounded-tr-xl text-center">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody id="kulakan-table-body" class="divide-y" style="border-color: var(--color-border);"></tbody>
+                </table>
+              </div>
+              <div id="kulakan-pagination" class="flex items-center justify-between text-xs pt-2"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============================================================== -->
+        <!-- 8. TAB SUPPLIER (ADMIN ONLY)                                   -->
+        <!-- ============================================================== -->
+        <section id="tab-supplier" class="tab-section hidden space-y-6">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 class="text-xl sm:text-2xl font-extrabold">Supplier (Khusus Admin)</h3>
+              <p class="text-xs sm:text-sm opacity-75">Kelola pemasok bahan percetakan, histori pembelian, dan pantau utang supplier.</p>
+            </div>
+            <button type="button" onclick="manualRefreshAll('supplier')" class="self-start px-3.5 py-2 rounded-xl glass-card border text-xs font-extrabold flex items-center gap-1.5">
+              <i class="fa-solid fa-rotate"></i> Refresh Data
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div class="lg:col-span-4 glass-card rounded-2xl p-5 space-y-4">
+              <h4 id="sup-form-title" class="font-extrabold text-base">Tambah / Edit Supplier</h4>
+              <form onsubmit="saveSupplierForm(event)" class="space-y-3 text-xs">
+                <input type="hidden" id="sup-edit-id" />
+                <div>
+                  <label class="block font-bold mb-1">Nama Supplier *</label>
+                  <input type="text" id="sup-name" required placeholder="Nama Supplier" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
+                </div>
+                <div>
+                  <label class="block font-bold mb-1">Nomor WhatsApp *</label>
+                  <input type="text" id="sup-wa" required placeholder="0812xxxxxxxx" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
+                </div>
+                <div>
+                  <label class="block font-bold mb-1">Alamat</label>
+                  <input type="text" id="sup-address" placeholder="Alamat supplier..." class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
+                </div>
+                <div>
+                  <label class="block font-bold mb-1">Catatan</label>
+                  <input type="text" id="sup-note" placeholder="Kertas NCR, Art Paper, Flexi..." class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
+                </div>
+                <div class="flex gap-2">
+                  <button type="submit" class="flex-1 py-2.5 rounded-xl theme-primary-btn font-extrabold">Simpan</button>
+                  <button type="button" onclick="resetSupplierForm()" class="px-4 py-2.5 rounded-xl border font-bold" style="border-color: var(--color-border);">Batal</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="lg:col-span-8 glass-card rounded-2xl p-5 space-y-4">
+              <input type="text" id="sup-search-input" oninput="suppliersPage=1; renderSuppliersTable()" placeholder="Cari nama supplier atau keterangan..." class="w-full sm:w-80 px-3.5 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border text-xs outline-none" style="border-color: var(--color-border);" />
+              <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr class="border-b" style="border-color: var(--color-border); background: color-mix(in srgb, var(--color-primary) 10%, transparent);">
+                      <th class="p-2.5 rounded-tl-xl">Nama &amp; WA</th>
+                      <th class="p-2.5">Alamat &amp; Catatan</th>
+                      <th class="p-2.5 text-right">Utang Supplier</th>
+                      <th class="p-2.5 rounded-tr-xl text-center">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody id="suppliers-table-body" class="divide-y" style="border-color: var(--color-border);"></tbody>
+                </table>
+              </div>
+              <div id="suppliers-pagination" class="flex items-center justify-between text-xs pt-2"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============================================================== -->
+        <!-- 9. TAB PROMO & DISKON (ADMIN ONLY)                             -->
+        <!-- ============================================================== -->
+        <section id="tab-promo" class="tab-section hidden space-y-6">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 class="text-xl sm:text-2xl font-extrabold">Promo &amp; Diskon (Khusus Admin)</h3>
+              <p class="text-xs sm:text-sm opacity-75">Atur diskon nominal, persentase, minimal pembelian, periode berlaku, dan status aktif/nonaktif untuk Kasir.</p>
+            </div>
+            <button type="button" onclick="manualRefreshAll('promo')" class="self-start px-3.5 py-2 rounded-xl glass-card border text-xs font-extrabold flex items-center gap-1.5">
+              <i class="fa-solid fa-rotate"></i> Refresh Data
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div class="lg:col-span-4 glass-card rounded-2xl p-5 space-y-4">
+              <h4 class="font-extrabold text-base">Tambah / Edit Promo</h4>
+              <form onsubmit="savePromoForm(event)" class="space-y-3 text-xs">
+                <input type="hidden" id="promo-edit-id" />
+                <div>
+                  <label class="block font-bold mb-1">Nama Promo *</label>
+                  <input type="text" id="promo-name" required placeholder="Contoh: DISKON CETAK 10%" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                  <div>
+                    <label class="block font-bold mb-1">Jenis Promo</label>
+                    <select id="promo-type" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);">
+                      <option value="percent">Diskon Persentase (%)</option>
+                      <option value="nominal">Diskon Nominal (Rp)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="block font-bold mb-1">Nilai *</label>
+                    <input type="number" id="promo-value" required min="1" placeholder="10" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);" />
+                  </div>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                  <div>
+                    <label class="block font-bold mb-1">Minimal Pembelian (Rp)</label>
+                    <input type="number" id="promo-min-order" min="0" value="0" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);" />
+                  </div>
+                  <div>
+                    <label class="block font-bold mb-1">Status</label>
+                    <select id="promo-active" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);">
+                      <option value="1">Aktif</option>
+                      <option value="0">Nonaktif</option>
+                    </select>
+                  </div>
+                </div>
+                <button type="submit" class="w-full py-2.5 rounded-xl theme-primary-btn font-extrabold">Simpan Promo</button>
+              </form>
+            </div>
+
+            <div class="lg:col-span-8 glass-card rounded-2xl p-5 space-y-3">
+              <h4 class="font-extrabold text-base">Daftar Promo &amp; Diskon</h4>
+              <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr class="border-b" style="border-color: var(--color-border); background: color-mix(in srgb, var(--color-primary) 10%, transparent);">
+                      <th class="p-2.5 rounded-tl-xl">Nama Promo</th>
+                      <th class="p-2.5">Potongan &amp; Min. Order</th>
+                      <th class="p-2.5">Status</th>
+                      <th class="p-2.5 rounded-tr-xl text-center">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody id="promo-table-body" class="divide-y" style="border-color: var(--color-border);"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============================================================== -->
+        <!-- 10. TAB LAPORAN KEUANGAN (ADMIN ONLY)                          -->
+        <!-- ============================================================== -->
+        <section id="tab-laporan" class="tab-section hidden space-y-6">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 class="text-xl sm:text-2xl font-extrabold">Laporan Keuangan &amp; Arus Kas (Khusus Admin)</h3>
+              <p class="text-xs sm:text-sm opacity-75">Pembayaran piutang dicatat sebagai arus kas masuk terpisah agar tidak dihitung ganda sebagai penjualan baru.</p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" onclick="exportFinanceExcel()" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center gap-1.5 shadow">
+                <i class="fa-solid fa-file-excel"></i> Export Excel
+              </button>
+              <button type="button" onclick="printFinancePdf()" class="px-3.5 py-2 rounded-xl theme-primary-btn text-xs font-extrabold flex items-center gap-1.5 shadow">
+                <i class="fa-solid fa-file-pdf"></i> Export PDF / Print
+              </button>
+              <button type="button" onclick="manualRefreshAll('laporan')" class="px-3.5 py-2 rounded-xl glass-card border text-xs font-extrabold flex items-center gap-1.5">
+                <i class="fa-solid fa-rotate"></i> Refresh Data
+              </button>
+            </div>
+          </div>
+
+          <!-- RINGKASAN KEUANGAN -->
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div class="glass-card rounded-2xl p-4 border-l-4 border-l-emerald-500">
+              <p class="text-xs font-bold opacity-70">Total Kas Masuk</p>
+              <h4 id="fin-total-in" class="text-lg sm:text-xl font-black text-emerald-600 dark:text-emerald-400 mt-1">Rp 0</h4>
+            </div>
+            <div class="glass-card rounded-2xl p-4 border-l-4 border-l-rose-500">
+              <p class="text-xs font-bold opacity-70">Total Kas Keluar</p>
+              <h4 id="fin-total-out" class="text-lg sm:text-xl font-black text-rose-600 dark:text-rose-400 mt-1">Rp 0</h4>
+            </div>
+            <div class="glass-card rounded-2xl p-4 border-l-4" style="border-left-color: var(--color-primary);">
+              <p class="text-xs font-bold opacity-70">Saldo Kas</p>
+              <h4 id="fin-net-balance" class="text-lg sm:text-xl font-black mt-1">Rp 0</h4>
+            </div>
+            <div class="glass-card rounded-2xl p-4 border-l-4 border-l-amber-500">
+              <p class="text-xs font-bold opacity-70">Piutang Pelanggan</p>
+              <h4 id="fin-piutang-balance" class="text-lg sm:text-xl font-black text-amber-600 dark:text-amber-400 mt-1">Rp 0</h4>
+            </div>
+          </div>
+
+          <!-- FILTER TANGGAL KEUANGAN -->
+          <div class="glass-card rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="flex flex-wrap gap-1.5">
+              <button type="button" onclick="applyFinanceQuickDate('today')" class="px-2.5 py-1 rounded-lg border font-bold" style="border-color: var(--color-border);">Hari ini</button>
+              <button type="button" onclick="applyFinanceQuickDate('yesterday')" class="px-2.5 py-1 rounded-lg border font-bold" style="border-color: var(--color-border);">Kemarin</button>
+              <button type="button" onclick="applyFinanceQuickDate('7d')" class="px-2.5 py-1 rounded-lg border font-bold" style="border-color: var(--color-border);">7 hari terakhir</button>
+              <button type="button" onclick="applyFinanceQuickDate('month')" class="px-2.5 py-1 rounded-lg border font-bold" style="border-color: var(--color-border);">Bulan ini</button>
+              <button type="button" onclick="applyFinanceQuickDate('year')" class="px-2.5 py-1 rounded-lg border font-bold" style="border-color: var(--color-border);">Tahun ini</button>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <input type="date" id="fin-date-start" onchange="finPage=1; renderReportsView()" class="px-2.5 py-1.5 rounded-xl bg-white/80 dark:bg-slate-900/80 border" style="border-color: var(--color-border);" />
+              <span>s/d</span>
+              <input type="date" id="fin-date-end" onchange="finPage=1; renderReportsView()" class="px-2.5 py-1.5 rounded-xl bg-white/80 dark:bg-slate-900/80 border" style="border-color: var(--color-border);" />
+              <button type="button" onclick="resetFinanceDateFilter()" class="px-3 py-1.5 rounded-xl border font-bold" style="border-color: var(--color-border);">Reset</button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <!-- FORM TAMBAH / EDIT PEMASUKAN MANUAL & PENGELUARAN -->
+            <div class="lg:col-span-4 glass-card rounded-2xl p-5 space-y-4">
+              <h4 id="exp-form-title" class="font-extrabold text-base">Input / Edit Transaksi Kas</h4>
+              <form onsubmit="saveExpenseForm(event)" class="space-y-3 text-xs">
+                <input type="hidden" id="exp-edit-id" />
+                <div>
+                  <label class="block font-bold mb-1">Jenis Transaksi</label>
+                  <select id="exp-type" onchange="syncExpenseFlowByType()" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);">
+                    <option value="Pemasukan manual">Pemasukan manual (Kas Masuk)</option>
+                    <option value="Biaya operasional">Biaya operasional (Kas Keluar)</option>
+                    <option value="Modal awal">Modal awal (Kas Masuk)</option>
+                    <option value="Penyesuaian kas">Penyesuaian kas (Kas Masuk)</option>
+                    <option value="Refund">Refund (Kas Keluar)</option>
+                  </select>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                  <div>
+                    <label class="block font-bold mb-1">Tanggal *</label>
+                    <input type="date" id="exp-date" required class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
+                  </div>
+                  <div>
+                    <label class="block font-bold mb-1">Metode Bayar</label>
+                    <input type="text" id="exp-method" value="Tunai" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
+                  </div>
+                </div>
+                <div>
+                  <label class="block font-bold mb-1">Keterangan *</label>
+                  <input type="text" id="exp-desc" required placeholder="Keterangan pemasukan / pengeluaran..." class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
+                </div>
+                <div>
+                  <label class="block font-bold mb-1">Nominal (Rp) *</label>
+                  <input type="number" id="exp-amount" required min="1" placeholder="50000" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);" />
+                </div>
+                <div class="flex gap-2">
+                  <button type="submit" class="flex-1 py-2.5 rounded-xl theme-primary-btn font-extrabold">Simpan</button>
+                  <button type="button" onclick="resetExpenseForm()" class="px-4 py-2.5 rounded-xl border font-bold" style="border-color: var(--color-border);">Batal</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="lg:col-span-8 glass-card rounded-2xl p-5 space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <select id="fin-type-filter" onchange="finPage=1; renderReportsView()" class="px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border text-xs font-bold outline-none" style="border-color: var(--color-border);">
+                  <option value="ALL">Semua Jenis Transaksi</option>
+                  <option value="Penjualan">Penjualan</option>
+                  <option value="Pembayaran piutang">Pembayaran piutang</option>
+                  <option value="Pembelian">Pembelian</option>
+                  <option value="Biaya operasional">Biaya operasional</option>
+                  <option value="Modal awal">Modal awal</option>
+                  <option value="Pemasukan manual">Pemasukan manual</option>
+                  <option value="Refund">Refund</option>
+                </select>
+                <input type="text" id="fin-search-input" oninput="finPage=1; renderReportsView()" placeholder="Cari keterangan / no. transaksi..." class="px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border text-xs outline-none" style="border-color: var(--color-border);" />
+              </div>
+
+              <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr class="border-b" style="border-color: var(--color-border); background: color-mix(in srgb, var(--color-primary) 10%, transparent);">
+                      <th class="p-2.5 rounded-tl-xl">Tanggal &amp; No.</th>
+                      <th class="p-2.5">Jenis &amp; Keterangan</th>
+                      <th class="p-2.5">Kas Masuk / Keluar</th>
+                      <th class="p-2.5 text-right">Nominal</th>
+                      <th class="p-2.5 rounded-tr-xl text-center">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody id="finance-table-body" class="divide-y" style="border-color: var(--color-border);"></tbody>
+                </table>
+              </div>
+              <div id="finance-pagination" class="flex items-center justify-between text-xs pt-2"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============================================================== -->
+        <!-- 11. TAB DATA & KALKULATOR CETAK (NCR INDEPENDEN, SUSUN, HPP)   -->
+        <!-- ============================================================== -->
+        <section id="tab-data" class="tab-section hidden space-y-6">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 class="text-xl sm:text-2xl font-extrabold">Data &amp; Kalkulator Cetak (Khusus Admin)</h3>
+              <p class="text-xs sm:text-sm opacity-75">Kalkulator Nota NCR (harga &amp; aktif/nonaktif independen per material), Susunan Kertas, Kalkulator HPP Dinamis, dan Histori Perhitungan.</p>
+            </div>
+            <button type="button" onclick="manualRefreshAll('data')" class="self-start px-3.5 py-2 rounded-xl glass-card border text-xs font-extrabold flex items-center gap-1.5">
+              <i class="fa-solid fa-rotate"></i> Refresh Data
+            </button>
+          </div>
+
+          <!-- SUBMENU KALKULATOR -->
+          <div class="flex flex-wrap gap-2">
+            <button type="button" id="calc-tab-nota" onclick="switchCalcSubtab('nota')" class="calc-sub-btn px-4 py-2 rounded-xl theme-primary-btn text-xs font-extrabold shadow">
+              <i class="fa-solid fa-book-open mr-1.5"></i> Kalkulator Nota NCR
+            </button>
+            <button type="button" id="calc-tab-paper" onclick="switchCalcSubtab('paper')" class="calc-sub-btn px-4 py-2 rounded-xl glass-card border text-xs font-extrabold">
+              <i class="fa-solid fa-table-cells mr-1.5"></i> Kalkulator Susunan Kertas
+            </button>
+            <button type="button" id="calc-tab-hpp" onclick="switchCalcSubtab('hpp')" class="calc-sub-btn px-4 py-2 rounded-xl glass-card border text-xs font-extrabold">
+              <i class="fa-solid fa-coins mr-1.5"></i> Kalkulator HPP Dinamis
+            </button>
+            <button type="button" id="calc-tab-history" onclick="switchCalcSubtab('history')" class="calc-sub-btn px-4 py-2 rounded-xl glass-card border text-xs font-extrabold">
+              <i class="fa-solid fa-clock-rotate-left mr-1.5"></i> Histori Perhitungan
+            </button>
+          </div>
+
+          <!-- 11B. KALKULATOR NOTA NCR (INDEPENDEN PER MATERIAL & LAPISAN) -->
+          <div id="calc-panel-nota" class="calc-panel space-y-6">
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              <div class="lg:col-span-7 glass-card rounded-2xl p-5 space-y-4">
+                <h4 class="font-extrabold text-base"><i class="fa-solid fa-layer-group mr-2" style="color: var(--color-primary);"></i>Pengaturan Material NCR Independen (Folio, TOP, MID, BOT, Custom 1-3)</h4>
+                <p class="text-[11px] opacity-75">Setiap material memiliki status aktif/nonaktif, nama (Custom 1-3 dapat diubah misal NCR KUNING/HIJAU/PINK), dan harga/rim independen.</p>
+                <div id="ncr-materials-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs"></div>
+
+                <div class="border-t pt-4 space-y-3 text-xs" style="border-color: var(--color-border);">
+                  <h5 class="font-extrabold text-sm">Input Kalkulator Nota NCR</h5>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                    <div>
+                      <label class="block font-bold mb-1">Nama Nota</label>
+                      <input type="text" id="nota-name" value="Nota Jalan / Kwitansi" oninput="calculateNotaPrint()" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
+                    </div>
+                    <div>
+                      <label class="block font-bold mb-1">Ukuran Nota</label>
+                      <select id="nota-size" onchange="toggleNotaCustomDivider(); calculateNotaPrint()" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);">
+                        <option value="1">1 Folio (1/1)</option>
+                        <option value="2" selected>1/2 Folio (2/folio)</option>
+                        <option value="3">1/3 Folio (3/folio)</option>
+                        <option value="4">1/4 Folio (4/folio)</option>
+                        <option value="6">1/6 Folio (6/folio)</option>
+                        <option value="8">1/8 Folio (8/folio)</option>
+                        <option value="custom">Custom Pembagi...</option>
+                      </select>
+                    </div>
+                    <div id="nota-custom-div-wrap" class="hidden">
+                      <label class="block font-bold mb-1">Potongan / Folio</label>
+                      <input type="number" id="nota-custom-div" min="1" value="5" oninput="calculateNotaPrint()" class="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-800 border font-bold outline-none" style="border-color: var(--color-border);" />
+                    </div>
+                    <div>
+                      <label class="block font-bold mb-1">Jumlah Buku</label>
+                      <input type="number" id="nota-order-qty" min="1" value="20" oninput="calculateNotaPrint()" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-black outline-none" style="border-color: var(--color-border);" />
+                    </div>
+                    <div>
+                      <label class="block font-bold mb-1">Lembar / Set per Buku</label>
+                      <input type="number" id="nota-sets-per-book" min="1" value="50" oninput="calculateNotaPrint()" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);" />
+                    </div>
+                    <div>
+                      <label class="block font-bold mb-1">Jumlah Ply (Lapisan)</label>
+                      <select id="nota-ply" onchange="renderNcrPlySelectors(); calculateNotaPrint()" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);">
+                        <option value="1">1 Ply</option>
+                        <option value="2" selected>2 Ply</option>
+                        <option value="3">3 Ply</option>
+                        <option value="4">4 Ply</option>
+                        <option value="5">5 Ply</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label class="block font-bold mb-1">Lembar / Rim Standar</label>
+                      <input type="number" id="nota-sheets-per-rim" min="100" value="500" oninput="calculateNotaPrint()" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);" />
+                    </div>
+                    <div>
+                      <label class="block font-bold mb-1">Cadangan Waste (%)</label>
+                      <input type="number" id="nota-waste-pct" min="0" value="5" oninput="calculateNotaPrint()" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);" />
+                    </div>
+                    <div>
+                      <label class="block font-bold mb-1">Jumlah Numbering</label>
+                      <input type="number" id="nota-numbering-qty" min="0" value="1000" oninput="calculateNotaPrint()" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);" />
+                    </div>
+                  </div>
+
+                  <!-- PEMILIHAN MATERIAL PER LAPISAN PLY -->
+                  <div id="ncr-ply-selectors" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5 pt-2"></div>
+
+                  <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-2">
+                    <div>
+                      <label class="block font-bold mb-1">Biaya Cetak (Rp)</label>
+                      <input type="number" id="nota-wage-print" min="0" value="40000" oninput="calculateNotaPrint()" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);" />
+                    </div>
+                    <div>
+                      <label class="block font-bold mb-1">Biaya Finishing (Rp)</label>
+                      <input type="number" id="nota-wage-finish" min="0" value="25000" oninput="calculateNotaPrint()" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);" />
+                    </div>
+                    <div>
+                      <label class="block font-bold mb-1">Biaya Caca (Rp)</label>
+                      <input type="number" id="nota-wage-cacah" min="0" value="15000" oninput="calculateNotaPrint()" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);" />
+                    </div>
+                    <div>
+                      <label class="block font-bold mb-1">Biaya Numbering (Rp)</label>
+                      <input type="number" id="nota-wage-nomorator" min="0" value="15000" oninput="calculateNotaPrint()" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);" />
+                    </div>
+                    <div>
+                      <label class="block font-bold mb-1">Biaya Tambahan (Rp)</label>
+                      <input type="number" id="nota-wage-extra" min="0" value="0" oninput="calculateNotaPrint()" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);" />
+                    </div>
+                    <div>
+                      <label class="block font-bold mb-1">Keuntungan (%)</label>
+                      <input type="number" id="nota-margin-pct" min="0" value="40" oninput="calculateNotaPrint()" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);" />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- HASIL KALKULATOR NOTA NCR -->
+              <div class="lg:col-span-5 glass-card rounded-2xl p-5 space-y-4 border-t-4 sticky top-20" style="border-top-color: var(--color-primary);">
+                <h4 class="font-extrabold text-base">Hasil Perhitungan Nota NCR</h4>
+                <div id="nota-calc-result" class="space-y-3 text-xs"></div>
+                <div class="grid grid-cols-2 gap-2">
+                  <button type="button" onclick="saveNotaCalculationHistory()" class="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs">
+                    <i class="fa-solid fa-floppy-disk mr-1"></i> Simpan Histori
+                  </button>
+                  <button type="button" onclick="sendNotaCalcToPos()" class="py-2.5 px-3 rounded-xl theme-primary-btn font-extrabold text-xs">
+                    <i class="fa-solid fa-cart-plus mr-1"></i> Kirim ke Kasir
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 11A. KALKULATOR SUSUNAN KERTAS -->
+          <div id="calc-panel-paper" class="calc-panel hidden grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div class="lg:col-span-5 glass-card rounded-2xl p-5 space-y-4">
+              <h4 class="font-extrabold text-base">Susunan Kertas (Imposition)</h4>
+              <div class="space-y-3 text-xs">
+                <div>
+                  <label class="block font-bold mb-1">Preset Ukuran Kertas Induk</label>
+                  <div class="flex gap-2">
+                    <select id="paper-preset-select" onchange="applyPaperPreset()" class="flex-1 px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);"></select>
+                    <button type="button" onclick="saveCustomPaperPreset()" class="px-3 py-2 rounded-xl theme-primary-btn font-bold">+ Preset</button>
+                  </div>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                  <div>
+                    <label class="block font-bold mb-1">Lebar Induk (cm)</label>
+                    <input type="number" id="paper-parent-w" step="0.1" value="65" oninput="calculatePaperImposition()" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);" />
+                  </div>
+                  <div>
+                    <label class="block font-bold mb-1">Tinggi Induk (cm)</label>
+                    <input type="number" id="paper-parent-h" step="0.1" value="100" oninput="calculatePaperImposition()" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);" />
+                  </div>
+                  <div>
+                    <label class="block font-bold mb-1">Lebar Produk Jadi (cm)</label>
+                    <input type="number" id="paper-cut-w" step="0.1" value="21" oninput="calculatePaperImposition()" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);" />
+                  </div>
+                  <div>
+                    <label class="block font-bold mb-1">Tinggi Produk Jadi (cm)</label>
+                    <input type="number" id="paper-cut-h" step="0.1" value="29.7" oninput="calculatePaperImposition()" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);" />
+                  </div>
+                  <div>
+                    <label class="block font-bold mb-1">Jumlah Produk Dibutuhkan</label>
+                    <input type="number" id="paper-target-qty" min="1" value="500" oninput="calculatePaperImposition()" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);" />
+                  </div>
+                  <div>
+                    <label class="block font-bold mb-1">Jarak Potong / Margin (cm)</label>
+                    <input type="number" id="paper-gap-cm" step="0.1" min="0" value="0.3" oninput="calculatePaperImposition()" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);" />
+                  </div>
+                </div>
+                <div id="paper-imposition-summary" class="p-3.5 rounded-2xl border space-y-1" style="border-color: var(--color-border);"></div>
+              </div>
+            </div>
+
+            <div class="lg:col-span-7 glass-card rounded-2xl p-5 space-y-3 flex flex-col">
+              <h4 class="font-extrabold text-base">Preview Susunan Visual</h4>
+              <div class="flex-1 min-h-[280px] rounded-2xl border p-3 flex items-center justify-center" style="border-color: var(--color-border);">
+                <canvas id="paper-layout-canvas" class="max-w-full rounded-xl"></canvas>
+              </div>
+            </div>
+          </div>
+
+          <!-- 11C. KALKULATOR HPP DINAMIS (TAMBAH KOMPONEN BEBAS) -->
+          <div id="calc-panel-hpp" class="calc-panel hidden grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div class="lg:col-span-7 glass-card rounded-2xl p-5 space-y-4">
+              <div class="flex items-center justify-between">
+                <h4 class="font-extrabold text-base">Kalkulator HPP Dinamis</h4>
+                <button type="button" onclick="addHppComponentRow()" class="px-3 py-1.5 rounded-xl theme-primary-btn text-xs font-extrabold">+ Tambah Komponen</button>
+              </div>
+              <div id="hpp-components-list" class="space-y-2 text-xs"></div>
+            </div>
+
+            <div class="lg:col-span-5 glass-card rounded-2xl p-5 space-y-4 text-xs">
+              <h4 class="font-extrabold text-base">Hasil Perhitungan HPP</h4>
+              <div class="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label class="block font-bold mb-1">Jumlah Hasil Produk</label>
+                  <input type="number" id="hpp-product-qty" min="1" value="100" oninput="calculateDynamicHpp()" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);" />
+                </div>
+                <div>
+                  <label class="block font-bold mb-1">Target Untung (%)</label>
+                  <input type="number" id="hpp-profit-pct" min="0" value="45" oninput="calculateDynamicHpp()" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);" />
+                </div>
+              </div>
+              <div id="hpp-dynamic-summary" class="p-4 rounded-2xl border space-y-1.5" style="border-color: var(--color-border);"></div>
+            </div>
+          </div>
+
+          <!-- 11D. HISTORI PERHITUNGAN -->
+          <div id="calc-panel-history" class="calc-panel hidden glass-card rounded-2xl p-5 space-y-3 text-xs">
+            <h4 class="font-extrabold text-base">Histori Perhitungan Kalkulator Cetak</h4>
+            <div id="calc-history-list" class="space-y-2"></div>
+          </div>
+        </section>
+
+        <!-- ============================================================== -->
+        <!-- 12. TAB ASISTEN AI (ADMIN ONLY - CHATGPT, GEMINI & TOPIK KELOLA) -->
+        <!-- ============================================================== -->
+        <section id="tab-ai" class="tab-section hidden space-y-6">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 class="text-xl sm:text-2xl font-extrabold">Asisten AI Percetakan (Khusus Admin)</h3>
+              <p class="text-xs sm:text-sm opacity-75">Akses ChatGPT &amp; Gemini serta kelola topik bantuan AI (tambah, edit, hapus, urutan, aktif/nonaktif).</p>
+            </div>
+            <button type="button" onclick="manualRefreshAll('ai')" class="self-start px-3.5 py-2 rounded-xl glass-card border text-xs font-extrabold flex items-center gap-1.5">
+              <i class="fa-solid fa-rotate"></i> Refresh Data
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div class="glass-card rounded-2xl p-5 flex items-center justify-between gap-4">
+              <div>
+                <h4 class="font-black text-base">ChatGPT</h4>
+                <p class="text-xs opacity-75">https://chatgpt.com/</p>
+              </div>
+              <a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold">Buka ChatGPT</a>
+            </div>
+            <div class="glass-card rounded-2xl p-5 flex items-center justify-between gap-4">
+              <div>
+                <h4 class="font-black text-base">Google Gemini</h4>
+                <p class="text-xs opacity-75">https://gemini.google.com/</p>
+              </div>
+              <a href="https://gemini.google.com/" target="_blank" rel="noopener noreferrer" class="px-4 py-2.5 rounded-xl theme-primary-btn text-xs font-extrabold">Buka Gemini</a>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div class="lg:col-span-5 glass-card rounded-2xl p-5 space-y-3 text-xs">
+              <h4 id="ai-topic-form-title" class="font-extrabold text-base">Tambah / Edit Topik Bantuan AI</h4>
+              <form onsubmit="saveAiTopicForm(event)" class="space-y-3">
+                <input type="hidden" id="ai-topic-edit-id" />
+                <div>
+                  <label class="block font-bold mb-1">Judul Topik *</label>
+                  <input type="text" id="ai-topic-title" required placeholder="Contoh: Kalkulator Modal Percetakan" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
+                </div>
+                <div class="grid grid-cols-3 gap-2">
+                  <div>
+                    <label class="block font-bold mb-1">Urutan</label>
+                    <input type="number" id="ai-topic-order" min="1" value="1" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
+                  </div>
+                  <div>
+                    <label class="block font-bold mb-1">Status</label>
+                    <select id="ai-topic-active" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);">
+                      <option value="1">Aktif</option>
+                      <option value="0">Nonaktif</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="block font-bold mb-1">Ikon FA</label>
+                    <input type="text" id="ai-topic-icon" value="fa-wand-magic-sparkles" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
+                  </div>
+                </div>
+                <div>
+                  <label class="block font-bold mb-1">Deskripsi</label>
+                  <input type="text" id="ai-topic-desc" placeholder="Deskripsi singkat topik..." class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
+                </div>
+                <div>
+                  <label class="block font-bold mb-1">Instruksi Prompt Khusus *</label>
+                  <textarea id="ai-topic-prompt" rows="3" required placeholder="Instruksi prompt yang akan disalin..." class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);"></textarea>
+                </div>
+                <div class="flex gap-2">
+                  <button type="submit" class="flex-1 py-2.5 rounded-xl theme-primary-btn font-extrabold">Simpan Topik</button>
+                  <button type="button" onclick="resetAiTopicForm()" class="px-4 py-2.5 rounded-xl border font-bold" style="border-color: var(--color-border);">Batal</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="lg:col-span-7 glass-card rounded-2xl p-5 space-y-3 text-xs">
+              <h4 class="font-extrabold text-base">Daftar Topik Bantuan AI</h4>
+              <div id="ai-topics-list" class="space-y-2.5 max-h-[460px] overflow-y-auto"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============================================================== -->
+        <!-- 13. TAB PENGATURAN (ADMIN ONLY - IDENTITAS, TEMA, BAYAR, AKUN, DB) -->
+        <!-- ============================================================== -->
+        <section id="tab-pengaturan" class="tab-section hidden space-y-6">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 class="text-xl sm:text-2xl font-extrabold">Pengaturan Sistem (Khusus Admin)</h3>
+              <p class="text-xs sm:text-sm opacity-75">Identitas &amp; Logo, Tema Warna Global (CSS Variables), Metode Pembayaran, Akun &amp; Password Hashed, Koneksi Supabase, dan Audit Log.</p>
+            </div>
+            <button type="button" onclick="manualRefreshAll('pengaturan')" class="self-start px-3.5 py-2 rounded-xl glass-card border text-xs font-extrabold flex items-center gap-1.5">
+              <i class="fa-solid fa-rotate"></i> Refresh Data
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <!-- 13A. IDENTITAS USAHA & LOGO -->
+            <div class="glass-card rounded-2xl p-5 space-y-4 text-xs">
+              <h4 class="font-extrabold text-base"><i class="fa-solid fa-store mr-2" style="color: var(--color-primary);"></i>13A. Identitas Usaha &amp; Logo</h4>
+              <div class="flex items-center gap-3 p-3 rounded-2xl border" style="border-color: var(--color-border);">
+                <img id="set-logo-preview" src="https://placehold.co/80x80/7C3AED/FFFFFF?text=GG" onerror="this.src='https://placehold.co/80x80/7C3AED/FFFFFF?text=GG'" class="w-16 h-16 rounded-2xl object-cover border shrink-0" style="border-color: var(--color-border);" />
+                <div class="space-y-1.5">
+                  <div class="font-bold">Logo Gusti Grafis</div>
+                  <div class="flex gap-2">
+                    <label class="px-3 py-1.5 rounded-xl theme-primary-btn font-bold cursor-pointer">
+                      Pilih Logo
+                      <input type="file" id="set-logo-file" accept="image/jpeg,image/jpg,image/png,image/webp" onchange="handleLogoUploadChange(event)" class="hidden" />
+                    </label>
+                    <button type="button" onclick="removeStoreLogo()" class="px-3 py-1.5 rounded-xl bg-rose-600/15 text-rose-600 font-bold">Hapus Logo</button>
+                  </div>
+                </div>
+              </div>
+
+              <form onsubmit="saveStoreProfile(event)" class="space-y-3">
+                <div>
+                  <label class="block font-bold mb-1">Nama Usaha</label>
+                  <input type="text" id="set-store-name" required class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);" />
+                </div>
+                <div class="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label class="block font-bold mb-1">Nomor WhatsApp</label>
+                    <input type="text" id="set-store-wa" required class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);" />
+                  </div>
+                  <div>
+                    <label class="block font-bold mb-1">Rekening / Info Bayar</label>
+                    <input type="text" id="set-store-bank" placeholder="BCA / DANA..." class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
+                  </div>
+                </div>
+                <div>
+                  <label class="block font-bold mb-1">Alamat</label>
+                  <textarea id="set-store-address" rows="2" required class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);"></textarea>
+                </div>
+                <div>
+                  <label class="block font-bold mb-1">Kalimat Penutup Nota / Invoice</label>
+                  <input type="text" id="set-store-footer" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
+                </div>
+                <button type="submit" class="px-5 py-2.5 rounded-xl theme-primary-btn font-extrabold">Simpan Identitas</button>
+              </form>
+            </div>
+
+            <!-- 13B. PENGATURAN WARNA GLOBAL (CSS VARIABLES + PRESETS) -->
+            <div class="glass-card rounded-2xl p-5 space-y-4 text-xs">
+              <h4 class="font-extrabold text-base"><i class="fa-solid fa-palette mr-2" style="color: var(--color-primary);"></i>13B. Pengaturan Warna Global &amp; Preset</h4>
+              <div class="flex flex-wrap gap-1.5">
+                <button type="button" onclick="applyThemePreset('lavender')" class="px-3 py-1.5 rounded-xl bg-violet-600 text-white font-bold">Lavender</button>
+                <button type="button" onclick="applyThemePreset('purple')" class="px-3 py-1.5 rounded-xl bg-purple-700 text-white font-bold">Purple</button>
+                <button type="button" onclick="applyThemePreset('blue')" class="px-3 py-1.5 rounded-xl bg-blue-600 text-white font-bold">Blue</button>
+                <button type="button" onclick="applyThemePreset('green')" class="px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-bold">Green</button>
+                <button type="button" onclick="applyThemePreset('navy')" class="px-3 py-1.5 rounded-xl bg-slate-800 text-white font-bold">Navy</button>
+                <button type="button" onclick="applyThemePreset('gold')" class="px-3 py-1.5 rounded-xl bg-amber-600 text-white font-bold">Gold</button>
+                <button type="button" onclick="applyThemePreset('gray')" class="px-3 py-1.5 rounded-xl bg-zinc-600 text-white font-bold">Gray</button>
+              </div>
+
+              <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                <div>
+                  <label class="block font-bold mb-1">--color-primary</label>
+                  <div class="flex items-center gap-1.5">
+                    <input type="color" id="theme-primary-picker" oninput="syncColorHex('primary', this.value)" class="w-9 h-8 rounded cursor-pointer" />
+                    <input type="text" id="theme-primary-hex" oninput="syncColorPicker('primary', this.value)" class="flex-1 px-2 py-1.5 rounded-lg bg-white/80 dark:bg-slate-900/80 border font-mono" style="border-color: var(--color-border);" />
+                  </div>
+                </div>
+                <div>
+                  <label class="block font-bold mb-1">--color-secondary</label>
+                  <div class="flex items-center gap-1.5">
+                    <input type="color" id="theme-secondary-picker" oninput="syncColorHex('secondary', this.value)" class="w-9 h-8 rounded cursor-pointer" />
+                    <input type="text" id="theme-secondary-hex" oninput="syncColorPicker('secondary', this.value)" class="flex-1 px-2 py-1.5 rounded-lg bg-white/80 dark:bg-slate-900/80 border font-mono" style="border-color: var(--color-border);" />
+                  </div>
+                </div>
+                <div>
+                  <label class="block font-bold mb-1">--color-accent</label>
+                  <div class="flex items-center gap-1.5">
+                    <input type="color" id="theme-accent-picker" oninput="syncColorHex('accent', this.value)" class="w-9 h-8 rounded cursor-pointer" />
+                    <input type="text" id="theme-accent-hex" oninput="syncColorPicker('accent', this.value)" class="flex-1 px-2 py-1.5 rounded-lg bg-white/80 dark:bg-slate-900/80 border font-mono" style="border-color: var(--color-border);" />
+                  </div>
+                </div>
+              </div>
+
+              <div class="flex flex-wrap gap-2 pt-1">
+                <button type="button" onclick="saveGlobalThemeSettings()" class="px-4 py-2 rounded-xl theme-primary-btn font-extrabold">Simpan Tema Global</button>
+                <button type="button" onclick="applyThemePreset('lavender'); saveGlobalThemeSettings();" class="px-4 py-2 rounded-xl border font-bold" style="border-color: var(--color-border);">Kembalikan Default</button>
+              </div>
+            </div>
+
+            <!-- 13C. METODE PEMBAYARAN -->
+            <div class="glass-card rounded-2xl p-5 space-y-4 text-xs">
+              <h4 class="font-extrabold text-base"><i class="fa-solid fa-credit-card mr-2" style="color: var(--color-primary);"></i>13C. Metode Pembayaran</h4>
+              <form onsubmit="savePaymentMethodForm(event)" class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <input type="text" id="pm-name" required placeholder="Nama (misal: DANA / BCA)" class="px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
+                <select id="pm-type" class="px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);">
+                  <option value="Tunai">Tunai</option>
+                  <option value="E-Wallet">E-Wallet</option>
+                  <option value="QRIS">QRIS</option>
+                  <option value="Transfer">Transfer</option>
+                </select>
+                <button type="submit" class="px-4 py-2 rounded-xl theme-primary-btn font-extrabold">Tambah Metode</button>
+              </form>
+              <div id="settings-payment-methods-list" class="space-y-2 max-h-52 overflow-y-auto"></div>
+            </div>
+
+            <!-- 13D. MANAJEMEN AKUN & PASSWORD HASHED -->
+            <div class="glass-card rounded-2xl p-5 space-y-4 text-xs">
+              <h4 class="font-extrabold text-base"><i class="fa-solid fa-user-shield mr-2" style="color: var(--color-primary);"></i>13D. Manajemen Akun (Admin &amp; Kasir)</h4>
+              <form onsubmit="saveUserAccountForm(event)" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <input type="hidden" id="usr-edit-id" />
+                <input type="text" id="usr-fullname" required placeholder="Nama Lengkap" class="px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
+                <input type="text" id="usr-username" required placeholder="Username" class="px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
+                <select id="usr-role" class="px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);">
+                  <option value="Admin">Admin</option>
+                  <option value="Kasir">Kasir</option>
+                </select>
+                <div class="relative flex items-center">
+                  <input type="password" id="usr-password" required placeholder="Password Baru / Reset" class="w-full px-3 py-2 pr-9 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
+                  <button type="button" id="toggle-usr-pass-btn" onclick="toggleTypedPasswordVisibility('usr-password', 'toggle-usr-pass-icon')" class="hidden absolute right-2.5 text-xs opacity-70">
+                    <i id="toggle-usr-pass-icon" class="fa-solid fa-eye"></i>
+                  </button>
+                </div>
+                <div class="sm:col-span-2 flex gap-2">
+                  <button type="submit" class="px-4 py-2 rounded-xl theme-primary-btn font-extrabold">Simpan Akun</button>
+                  <button type="button" onclick="resetUserAccountForm()" class="px-3 py-2 rounded-xl border font-bold" style="border-color: var(--color-border);">Reset</button>
+                </div>
+              </form>
+              <div id="settings-users-list" class="space-y-2 max-h-52 overflow-y-auto"></div>
+            </div>
+
+            <!-- KONEKSI SUPABASE POSTGRESQL / STORAGE & BACKUP/RESTORE -->
+            <div class="lg:col-span-2 glass-card rounded-2xl p-5 space-y-4 text-xs">
+              <h4 class="font-extrabold text-base"><i class="fa-solid fa-database mr-2" style="color: var(--color-primary);"></i>Koneksi Database Supabase, Backup/Restore &amp; Activity Log</h4>
+              <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <input type="text" id="sb-url" placeholder="https://xxxx.supabase.co" class="px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-mono outline-none" style="border-color: var(--color-border);" />
+                <input type="password" id="sb-anon-key" placeholder="Supabase Anon / Public Key" class="px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-mono outline-none" style="border-color: var(--color-border);" />
+                <div class="flex gap-2">
+                  <button type="button" onclick="saveSupabaseConfig()" class="flex-1 px-3 py-2 rounded-xl theme-primary-btn font-extrabold">Simpan Koneksi</button>
+                  <button type="button" onclick="showSupabaseSqlSchemaModal()" class="px-3 py-2 rounded-xl theme-accent-badge font-extrabold">SQL Schema &amp; RLS</button>
+                </div>
+              </div>
+
+              <div class="flex flex-wrap gap-2 pt-1">
+                <button type="button" onclick="downloadBackupJson()" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold flex items-center gap-1.5">
+                  <i class="fa-solid fa-download"></i> Backup JSON
+                </button>
+                <label class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold flex items-center gap-1.5 cursor-pointer">
+                  <i class="fa-solid fa-upload"></i> Restore JSON
+                  <input type="file" accept=".json" onchange="restoreBackupJson(event)" class="hidden" />
+                </label>
+              </div>
+
+              <div class="pt-2 border-t" style="border-color: var(--color-border);">
+                <div class="font-extrabold mb-2">Audit &amp; Activity Log Terbaru</div>
+                <div id="activity-log-list" class="space-y-1.5 max-h-48 overflow-y-auto"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL KAS HARIAN & MODAL AWAL                                         -->
+  <!-- ===================================================================== -->
+  <div id="daily-cash-modal" class="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs hidden items-center justify-center p-4 overflow-y-auto">
+    <div class="glass-card rounded-3xl max-w-md w-full p-5 space-y-4 my-auto text-xs">
+      <div class="flex items-center justify-between border-b pb-3" style="border-color: var(--color-border);">
+        <h4 class="font-black text-base">Modal Kasir &amp; Kas Harian</h4>
+        <button onclick="closeModal('daily-cash-modal')" class="p-1.5 rounded-xl hover:bg-black/10"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div id="daily-cash-summary-box" class="space-y-2"></div>
+      <div class="grid grid-cols-2 gap-2.5 pt-2 border-t" style="border-color: var(--color-border);">
+        <div>
+          <label class="block font-bold mb-1">Modal Awal Kas (Rp)</label>
+          <input type="number" id="cash-modal-input" min="0" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold" style="border-color: var(--color-border);" />
+        </div>
+        <div>
+          <label class="block font-bold mb-1">Pengambilan Uang (Rp)</label>
+          <input type="number" id="cash-withdraw-input" min="0" value="0" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold" style="border-color: var(--color-border);" />
+        </div>
+      </div>
+      <button type="button" onclick="saveDailyCashModal()" class="w-full py-2.5 rounded-xl theme-primary-btn font-extrabold">Simpan Kas Harian</button>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL PREVIEW STRUK SATUAN (THERMAL / A4 / PRINT / PNG WA)          -->
+  <!-- ===================================================================== -->
+  <div id="receipt-modal" class="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs hidden items-center justify-center p-4 overflow-y-auto">
+    <div class="glass-card rounded-3xl max-w-md w-full p-5 space-y-4 my-auto">
+      <div class="flex items-center justify-between border-b pb-3" style="border-color: var(--color-border);">
+        <h4 class="font-black text-base">Nota / Bukti Transaksi</h4>
+        <button onclick="closeModal('receipt-modal')" class="p-1.5 rounded-xl hover:bg-black/10"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+
+      <div class="flex gap-2 text-xs font-bold">
+        <button type="button" id="rec-fmt-thermal" onclick="setReceiptFormat('thermal')" class="px-3 py-1.5 rounded-xl theme-primary-btn">Format Thermal</button>
+        <button type="button" id="rec-fmt-a4" onclick="setReceiptFormat('a4')" class="px-3 py-1.5 rounded-xl border" style="border-color: var(--color-border);">Format A4</button>
+      </div>
+
+      <div id="receipt-capture-box" class="bg-white text-slate-900 p-5 rounded-2xl border border-slate-300 shadow-inner space-y-3 text-xs font-mono relative overflow-hidden">
+        <div class="text-center border-b border-dashed border-slate-400 pb-3 flex flex-col items-center">
+          <img id="rec-logo-img" src="" class="w-11 h-11 rounded-xl object-cover mb-1 hidden" />
+          <div id="rec-store-name" class="font-black text-base uppercase tracking-wide">GUSTI GRAFIS</div>
+          <div id="rec-store-address" class="text-[10px] text-slate-600 mt-0.5">Jl. Pasundan Komplek Yuka I Blok E No. 3 RT. 28 RW. 6, Kalidoni, Palembang</div>
+          <div id="rec-store-wa" class="text-[10px] font-bold text-slate-700 mt-0.5">WA: 081227225545</div>
+        </div>
+        <div id="rec-meta" class="text-[11px] space-y-0.5 border-b border-dashed border-slate-400 pb-2.5"></div>
+        <div id="rec-items" class="space-y-1.5 border-b border-dashed border-slate-400 pb-2.5"></div>
+        <div id="rec-totals" class="space-y-1 text-[11px]"></div>
+        <div id="rec-stamp-box" class="pt-2 text-center"></div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2.5">
+        <button type="button" onclick="printSingleReceipt()" class="py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold flex items-center justify-center gap-1.5">
+          <i class="fa-solid fa-print"></i> Print / PDF
+        </button>
+        <button type="button" onclick="sendSingleReceiptToWa()" class="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center justify-center gap-1.5">
+          <i class="fa-brands fa-whatsapp"></i> Simpan PNG &amp; Buka WA
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL INVOICE GABUNGAN PELANGGAN                                      -->
+  <!-- ===================================================================== -->
+  <div id="combined-invoice-modal" class="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs hidden items-center justify-center p-4 overflow-y-auto">
+    <div class="glass-card rounded-3xl max-w-2xl w-full p-5 sm:p-6 space-y-4 my-auto">
+      <div class="flex items-center justify-between border-b pb-3" style="border-color: var(--color-border);">
+        <h4 class="font-black text-base"><i class="fa-solid fa-file-invoice mr-2" style="color: var(--color-primary);"></i>Invoice Gabungan Pelanggan</h4>
+        <button onclick="closeModal('combined-invoice-modal')" class="p-1.5 rounded-xl hover:bg-black/10"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+
+      <div id="combined-invoice-capture" class="bg-white text-slate-900 p-5 sm:p-6 rounded-2xl border border-slate-300 space-y-4 text-xs">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b-2 border-slate-800 pb-3">
+          <div>
+            <h3 id="cinv-store-name" class="font-black text-lg uppercase text-slate-900">GUSTI GRAFIS</h3>
+            <p id="cinv-store-address" class="text-[11px] text-slate-600">Jl. Pasundan Komplek Yuka I Blok E No. 3 RT. 28 RW. 6, Kalidoni, Palembang</p>
+            <p id="cinv-store-wa" class="text-[11px] font-bold text-slate-700">WA: 081227225545</p>
+          </div>
+          <div class="sm:text-right">
+            <span class="inline-block px-3 py-1 rounded-lg bg-slate-900 text-white font-black tracking-wider text-xs">INVOICE GABUNGAN</span>
+            <p id="cinv-date" class="text-[11px] text-slate-600 mt-1"></p>
+          </div>
+        </div>
+
+        <div id="cinv-customer-info" class="p-3 rounded-xl bg-slate-100 flex flex-wrap justify-between gap-2 text-xs"></div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-[11px]">
+            <thead>
+              <tr class="bg-slate-800 text-white">
+                <th class="p-2">No. Order</th>
+                <th class="p-2">Tanggal</th>
+                <th class="p-2">Rincian Item</th>
+                <th class="p-2 text-right">Total</th>
+                <th class="p-2 text-right">Dibayar</th>
+                <th class="p-2 text-right">Sisa</th>
+              </tr>
+            </thead>
+            <tbody id="cinv-orders-tbody" class="divide-y divide-slate-200"></tbody>
+          </table>
+        </div>
+
+        <div id="cinv-summary-footer" class="border-t-2 border-slate-800 pt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"></div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <button type="button" onclick="printCombinedInvoice()" class="py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold flex items-center justify-center gap-2">
+          <i class="fa-solid fa-print"></i> Print / PDF Invoice Gabungan
+        </button>
+        <button type="button" onclick="downloadCombinedInvoiceWa()" class="py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center justify-center gap-2">
+          <i class="fa-brands fa-whatsapp"></i> Simpan PNG &amp; Buka WA
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL EDIT PESANAN & HISTORI PERUBAHAN                                -->
+  <!-- ===================================================================== -->
+  <div id="edit-order-modal" class="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs hidden items-center justify-center p-4 overflow-y-auto">
+    <div class="glass-card rounded-3xl max-w-lg w-full p-5 space-y-4 my-auto text-xs">
+      <div class="flex items-center justify-between border-b pb-3" style="border-color: var(--color-border);">
+        <h4 class="font-black text-base">Edit Pesanan &amp; Histori</h4>
+        <button onclick="closeModal('edit-order-modal')" class="p-1.5 rounded-xl hover:bg-black/10"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <form onsubmit="saveEditedOrder(event)" class="space-y-3">
+        <input type="hidden" id="edit-ord-id" />
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-bold mb-1">Nama Pelanggan</label>
+            <input type="text" id="edit-ord-customer" required class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);" />
+          </div>
+          <div>
+            <label class="block font-bold mb-1">No. WA</label>
+            <input type="text" id="edit-ord-wa" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
+          </div>
+          <div>
+            <label class="block font-bold mb-1">Status Produksi</label>
+            <select id="edit-ord-prodstatus" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);">
+              <option value="Menunggu">Menunggu</option>
+              <option value="Cetak">Cetak</option>
+              <option value="Finishing">Finishing</option>
+              <option value="Siap diambil">Siap diambil</option>
+              <option value="Pengiriman">Pengiriman</option>
+              <option value="Selesai">Selesai</option>
+            </select>
+          </div>
+          <div>
+            <label class="block font-bold mb-1">Deadline</label>
+            <input type="datetime-local" id="edit-ord-deadline" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
+          </div>
+          <div>
+            <label class="block font-bold mb-1">Total Tagihan (Rp)</label>
+            <input type="number" id="edit-ord-total" min="0" required class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);" />
+          </div>
+          <div>
+            <label class="block font-bold mb-1">Sudah Dibayar (Rp)</label>
+            <input type="number" id="edit-ord-paid" min="0" required class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);" />
+          </div>
+        </div>
+        <div id="edit-ord-history-box" class="p-2.5 rounded-xl border max-h-28 overflow-y-auto text-[11px] opacity-80" style="border-color: var(--color-border);"></div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeModal('edit-order-modal')" class="px-4 py-2 rounded-xl border font-bold" style="border-color: var(--color-border);">Batal</button>
+          <button type="submit" class="px-5 py-2 rounded-xl theme-primary-btn font-extrabold">Simpan Perubahan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL PREVIEW DETAIL PRODUK & BARCODE                                 -->
+  <!-- ===================================================================== -->
+  <div id="product-detail-modal" class="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs hidden items-center justify-center p-4">
+    <div class="glass-card rounded-3xl max-w-sm w-full p-5 space-y-4 text-center">
+      <div class="flex items-center justify-between border-b pb-2" style="border-color: var(--color-border);">
+        <h4 class="font-black text-sm">Detail &amp; Barcode Produk</h4>
+        <button onclick="closeModal('product-detail-modal')" class="p-1.5 rounded-xl hover:bg-black/10"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div id="prod-detail-content" class="space-y-3 text-xs"></div>
+      <button type="button" onclick="printBarcodeModal()" class="w-full py-2.5 rounded-xl theme-primary-btn text-xs font-extrabold"><i class="fa-solid fa-print mr-1"></i> Cetak Barcode</button>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL SQL SCHEMA SUPABASE POSTGRESQL + RLS                            -->
+  <!-- ===================================================================== -->
+  <div id="sql-schema-modal" class="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs hidden items-center justify-center p-4 overflow-y-auto">
+    <div class="glass-card rounded-3xl max-w-2xl w-full p-5 space-y-3 my-auto text-xs">
+      <div class="flex items-center justify-between border-b pb-2" style="border-color: var(--color-border);">
+        <h4 class="font-black text-sm">Skrip SQL PostgreSQL &amp; RLS (Gusti Grafis)</h4>
+        <button onclick="closeModal('sql-schema-modal')" class="p-1.5 rounded-xl hover:bg-black/10"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <textarea id="supabase-sql-textarea" rows="14" readonly class="w-full p-3 rounded-xl bg-slate-950 text-emerald-300 font-mono text-[11px] outline-none"></textarea>
+      <button type="button" onclick="copySupabaseSql()" class="px-4 py-2 rounded-xl theme-primary-btn font-extrabold"><i class="fa-regular fa-copy mr-1"></i> Salin SQL Schema</button>
+    </div>
+  </div>
+
+  <script src="js/app.js"></script>
+</body>
+</html>
