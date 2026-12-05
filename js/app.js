@@ -407,55 +407,35 @@ function toggleTypedPasswordVisibility(inputId, iconId) {
 }
 
 function switchAuthMode(mode) {
-  const cloudForm = document.getElementById('cloud-login-form');
   const loginForm = document.getElementById('login-form');
   const setupForm = document.getElementById('setup-form');
-  const tCloud = document.getElementById('auth-tab-cloud');
   const tLogin = document.getElementById('auth-tab-login');
   const tSetup = document.getElementById('auth-tab-setup');
-  const roleSel = document.getElementById('setup-role');
-  const notice = document.getElementById('setup-admin-notice');
 
-  const hasAnyUser = db.users.length > 0;
-  if (!hasAnyUser) {
-    roleSel.value = 'Admin';
-    roleSel.disabled = true;
-    notice.innerHTML = `<i class="fa-solid fa-shield-halved mr-1"></i> Belum ada akun terdaftar. Daftarkan akun <strong>Admin</strong> utama pertama Anda.`;
-  } else {
-    roleSel.disabled = false;
-    notice.innerHTML = `<i class="fa-solid fa-user-plus mr-1"></i> Daftarkan akun pengguna baru (<strong>Admin</strong> atau <strong>Kasir</strong>).`;
-  }
-
-  cloudForm?.classList.add('hidden');
-  loginForm.classList.add('hidden');
-  setupForm.classList.add('hidden');
-  if (tCloud) tCloud.className = 'py-2 rounded-xl opacity-80 hover:opacity-100 transition';
-  if (tLogin) tLogin.className = 'py-2 rounded-xl opacity-80 hover:opacity-100 transition';
-  if (tSetup) tSetup.className = 'py-2 rounded-xl opacity-80 hover:opacity-100 transition';
-
-  if (mode === 'cloud' && cloudForm) {
-    cloudForm.classList.remove('hidden');
-    if (tCloud) tCloud.className = 'py-2 rounded-xl theme-primary-btn shadow transition';
-  } else if (mode === 'login') {
-    loginForm.classList.remove('hidden');
-    if (tLogin) tLogin.className = 'py-2 rounded-xl theme-primary-btn shadow transition';
-  } else {
+  if (mode === 'setup') {
+    loginForm.classList.add('hidden');
     setupForm.classList.remove('hidden');
-    if (tSetup) tSetup.className = 'py-2 rounded-xl bg-emerald-600 text-white shadow transition';
+    tSetup.className = 'py-2.5 rounded-xl bg-emerald-600 text-white shadow transition';
+    tLogin.className = 'py-2.5 rounded-xl opacity-80 hover:opacity-100 transition';
+  } else {
+    loginForm.classList.remove('hidden');
+    setupForm.classList.add('hidden');
+    tLogin.className = 'py-2.5 rounded-xl theme-primary-btn shadow transition';
+    tSetup.className = 'py-2.5 rounded-xl opacity-80 hover:opacity-100 transition';
   }
 }
 
-async function completeCloudSessionLogin(sbUser) {
+async function completeCloudSessionLogin(sbUser, preferredName = '') {
   if (!sbUser?.id) return false;
   const pullRes = await pullFromSupabase({ silent: true });
-  const emailName = (sbUser.email || 'admin').split('@')[0];
+  const emailName = preferredName || sbUser.user_metadata?.fullname || (sbUser.email || 'admin').split('@')[0];
 
   let activeUser = db.users.find(u => u.active !== false && u.role === 'Admin') || db.users.find(u => u.active !== false);
   if (!activeUser) {
     activeUser = {
-      id: 'usr-cloud-' + sbUser.id.slice(0, 8),
+      id: 'usr-' + sbUser.id.slice(0, 8),
       fullname: emailName,
-      username: emailName.toLowerCase(),
+      username: (sbUser.email || emailName).toLowerCase(),
       role: 'Admin',
       passwordHash: '',
       active: true,
@@ -472,75 +452,29 @@ async function completeCloudSessionLogin(sbUser) {
   if (!pullRes?.hasData) {
     await syncToSupabase(false);
   }
-  updateSyncIndicator('Online • Supabase Cloud');
+  updateSyncIndicator('Online • Supabase');
   return true;
-}
-
-async function handleCloudLogin(e) {
-  e.preventDefault();
-  const client = getSupabaseClient();
-  if (!client) return showPopup('Koneksi Belum Siap', 'Konfigurasi Supabase belum tersedia.', 'error');
-  const btn = document.getElementById('cloud-login-submit-btn');
-  if (btn) btn.disabled = true;
-  try {
-    const email = document.getElementById('cloud-auth-email').value.trim();
-    const password = document.getElementById('cloud-auth-password').value;
-    const { data, error } = await client.auth.signInWithPassword({ email, password });
-    if (error) return showPopup('Login Cloud Gagal', error.message, 'error');
-    document.getElementById('cloud-auth-password').value = '';
-    await completeCloudSessionLogin(data.user);
-    logActivity('Login Cloud', `Masuk mode Full Online sebagai ${email}`);
-    showPopup('Terhubung Full Online', `Data toko berhasil dimuat dari Supabase (${email}).`, 'success');
-  } finally {
-    if (btn) btn.disabled = false;
-  }
-}
-
-async function handleCloudRegister() {
-  const client = getSupabaseClient();
-  if (!client) return showPopup('Koneksi Belum Siap', 'Konfigurasi Supabase belum tersedia.', 'error');
-  const email = document.getElementById('cloud-auth-email').value.trim();
-  const password = document.getElementById('cloud-auth-password').value;
-  if (!email || password.length < 6) {
-    return showPopup('Data Tidak Valid', 'Masukkan email valid dan password minimal 6 karakter.', 'warning');
-  }
-  const { data, error } = await client.auth.signUp({ email, password });
-  if (error) return showPopup('Daftar Cloud Gagal', error.message, 'error');
-  if (data.session?.user) {
-    document.getElementById('cloud-auth-password').value = '';
-    await completeCloudSessionLogin(data.session.user);
-    showPopup('Akun Cloud Siap', `Akun ${email} dibuat & langsung terhubung Full Online.`, 'success');
-  } else {
-    showPopup('Cek Email Verifikasi', 'Pendaftaran berhasil. Silakan verifikasi email Anda lalu klik Masuk Cloud.', 'info');
-  }
 }
 
 async function handleLogin(e) {
   e.preventDefault();
+  const client = getSupabaseClient();
+  if (!client) return showPopup('Koneksi Belum Siap', 'Konfigurasi Supabase belum tersedia.', 'error');
   const btn = document.getElementById('login-submit-btn');
   btn.disabled = true;
   try {
-    const uname = document.getElementById('login-username').value.trim().toLowerCase();
+    const email = document.getElementById('login-username').value.trim();
     const pass = document.getElementById('login-password').value;
-    const hash = await sha256Hex(pass);
-
-    const found = db.users.find(u =>
-      u.active !== false &&
-      (u.username.toLowerCase() === uname || u.fullname.toLowerCase() === uname) &&
-      u.passwordHash === hash
-    );
-
-    if (!found) {
-      showPopup('Login Gagal', 'Username/password salah atau akun tidak aktif.', 'error');
+    const { data, error } = await client.auth.signInWithPassword({ email, password: pass });
+    if (error) {
+      showPopup('Login Gagal', error.message, 'error');
       return;
     }
 
-    db.loggedInUserId = found.id;
-    logActivity('Login', `Masuk ke sistem sebagai ${found.fullname} (${found.role})`);
-    saveDatabase();
     document.getElementById('login-password').value = '';
-    enterApplication();
-    showPopup('Berhasil Masuk', `Selamat datang, ${found.fullname} (${found.role}).`, 'success');
+    await completeCloudSessionLogin(data.user);
+    logActivity('Login', `Masuk ke sistem (${email})`);
+    showPopup('Berhasil Masuk', `Selamat datang! Data dimuat langsung dari Supabase.`, 'success');
   } finally {
     btn.disabled = false;
   }
@@ -548,38 +482,42 @@ async function handleLogin(e) {
 
 async function handleSetupAdmin(e) {
   e.preventDefault();
-  const fullname = document.getElementById('setup-fullname').value.trim();
-  const username = document.getElementById('setup-username').value.trim().toLowerCase();
-  const isFirstUser = db.users.length === 0;
-  const role = isFirstUser ? 'Admin' : document.getElementById('setup-role').value;
-  const password = document.getElementById('setup-password').value;
+  const client = getSupabaseClient();
+  if (!client) return showPopup('Koneksi Belum Siap', 'Konfigurasi Supabase belum tersedia.', 'error');
+  const btn = document.getElementById('setup-submit-btn');
+  if (btn) btn.disabled = true;
+  try {
+    const fullname = document.getElementById('setup-fullname').value.trim();
+    const email = document.getElementById('setup-username').value.trim();
+    const password = document.getElementById('setup-password').value;
 
-  if (password.length < 6) {
-    showPopup('Password Terlalu Pendek', 'Gunakan minimal 6 karakter.', 'error');
-    return;
-  }
-  if (db.users.some(u => u.username.toLowerCase() === username)) {
-    showPopup('Username Terdaftar', 'Gunakan username lain.', 'error');
-    return;
-  }
+    if (password.length < 6) {
+      showPopup('Password Terlalu Pendek', 'Gunakan minimal 6 karakter.', 'error');
+      return;
+    }
 
-  const passwordHash = await sha256Hex(password);
-  const newUser = {
-    id: 'usr-' + Date.now(),
-    fullname,
-    username,
-    role,
-    passwordHash,
-    active: true,
-    createdAt: new Date().toISOString()
-  };
-  db.users.push(newUser);
-  db.loggedInUserId = newUser.id;
-  logActivity('Registrasi Akun', `Akun ${fullname} (${role}) dibuat`);
-  saveDatabase();
-  document.getElementById('setup-password').value = '';
-  enterApplication();
-  showPopup('Akun Berhasil Dibuat', `Anda masuk sebagai ${fullname} (${role}).`, 'success');
+    const { data, error } = await client.auth.signUp({
+      email,
+      password,
+      options: { data: { fullname } }
+    });
+    if (error) {
+      showPopup('Pendaftaran Gagal', error.message, 'error');
+      return;
+    }
+
+    document.getElementById('setup-password').value = '';
+    if (data.session?.user) {
+      await completeCloudSessionLogin(data.session.user, fullname);
+      logActivity('Registrasi Akun', `Akun ${fullname} (${email}) dibuat`);
+      showPopup('Akun Berhasil Dibuat', `Selamat datang, ${fullname}. Terhubung penuh ke Supabase.`, 'success');
+    } else {
+      switchAuthMode('login');
+      showPopup('Verifikasi Email', 'Akun berhasil dibuat. Silakan cek email Anda untuk konfirmasi lalu masuk.', 'info');
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
 async function logoutUser() {
@@ -596,7 +534,7 @@ async function logoutUser() {
   } catch (e) {}
   document.getElementById('app-shell').classList.add('hidden');
   document.getElementById('auth-screen').classList.remove('hidden');
-  switchAuthMode('cloud');
+  switchAuthMode('login');
   showPopup('Keluar Berhasil', 'Sesi Anda telah diakhiri.', 'info');
 }
 
@@ -4469,6 +4407,6 @@ window.addEventListener('DOMContentLoaded', async () => {
   } else {
     document.getElementById('auth-screen').classList.remove('hidden');
     document.getElementById('app-shell').classList.add('hidden');
-    switchAuthMode('cloud');
+    switchAuthMode('login');
   }
 });
