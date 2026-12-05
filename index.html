@@ -12,6 +12,7 @@
   <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script>
     tailwind.config = {
       darkMode: 'class',
@@ -2018,10 +2019,36 @@
               <h4 class="font-extrabold text-base"><i class="fa-solid fa-database mr-2" style="color: var(--color-primary);"></i>Koneksi Database Supabase, Backup/Restore &amp; Activity Log</h4>
               <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
                 <input type="text" id="sb-url" placeholder="https://xxxx.supabase.co" class="px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-mono outline-none" style="border-color: var(--color-border);" />
-                <input type="password" id="sb-anon-key" placeholder="Supabase Anon / Public Key" class="px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-mono outline-none" style="border-color: var(--color-border);" />
+                <input type="password" id="sb-anon-key" placeholder="Supabase Publishable / Anon Key" class="px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-mono outline-none" style="border-color: var(--color-border);" />
                 <div class="flex gap-2">
                   <button type="button" onclick="saveSupabaseConfig()" class="flex-1 px-3 py-2 rounded-xl theme-primary-btn font-extrabold">Simpan Koneksi</button>
                   <button type="button" onclick="showSupabaseSqlSchemaModal()" class="px-3 py-2 rounded-xl theme-accent-badge font-extrabold">SQL Schema &amp; RLS</button>
+                </div>
+              </div>
+
+              <div class="p-3 rounded-xl border space-y-2.5 bg-white/50 dark:bg-slate-900/40" style="border-color: var(--color-border);">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="font-extrabold text-xs"><i class="fa-solid fa-cloud mr-1.5" style="color: var(--color-primary);"></i>Autentikasi &amp; Sinkronisasi Cloud Supabase</div>
+                  <span id="sb-auth-status" class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-200 dark:bg-slate-800">Belum Login Cloud</span>
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                  <input type="email" id="sb-auth-email" placeholder="Email akun Supabase" class="px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
+                  <input type="password" id="sb-auth-password" placeholder="Password akun Supabase" class="px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
+                  <div class="flex gap-2">
+                    <button type="button" onclick="supabaseSignIn()" class="flex-1 px-3 py-2 rounded-xl theme-primary-btn font-extrabold">Masuk Cloud</button>
+                    <button type="button" onclick="supabaseSignUp()" class="px-3 py-2 rounded-xl border font-extrabold" style="border-color: var(--color-border);">Daftar</button>
+                  </div>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                  <button type="button" onclick="syncToSupabase(true)" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold flex items-center gap-1.5">
+                    <i class="fa-solid fa-cloud-arrow-up"></i> Sync ke Cloud
+                  </button>
+                  <button type="button" onclick="pullFromSupabase()" class="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold flex items-center gap-1.5">
+                    <i class="fa-solid fa-cloud-arrow-down"></i> Tarik dari Cloud
+                  </button>
+                  <button type="button" onclick="supabaseSignOut()" class="px-3 py-1.5 rounded-xl border font-bold text-rose-600" style="border-color: var(--color-border);">
+                    <i class="fa-solid fa-right-from-bracket mr-1"></i> Keluar Cloud
+                  </button>
                 </div>
               </div>
 

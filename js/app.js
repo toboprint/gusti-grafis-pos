@@ -1,5 +1,13 @@
 const DB_KEY = 'gusti_grafis_pos_v5';
 const PAGE_SIZE = 7;
+const DEFAULT_SUPABASE_CONFIG = {
+  url: 'https://vztuuwygefhnywdpkwzu.supabase.co',
+  anonKey: 'sb_publishable_IqzRlDWAy6HO7_dcnnttrA_CWdPUN5V'
+};
+
+let supabaseClientInstance = null;
+let supabaseClientSignature = '';
+let supabaseSyncTimer = null;
 
 let ordersPage = 1;
 let productsPage = 1;
@@ -41,7 +49,7 @@ function getDefaultDatabase() {
     dailyCapital: 0,
     dailyWithdraw: 0,
     lastSyncedAt: new Date().toISOString(),
-    supabaseConfig: { url: '', anonKey: '' },
+    supabaseConfig: { ...DEFAULT_SUPABASE_CONFIG },
     theme: { primary: '#7C3AED', secondary: '#6366F1', accent: '#D97706', preset: 'lavender' },
     store: {
       name: 'Gusti Grafis',
@@ -132,7 +140,10 @@ function loadDatabase() {
       ...parsed,
       store: { ...def.store, ...(parsed.store || {}) },
       theme: { ...def.theme, ...(parsed.theme || {}) },
-      supabaseConfig: { ...def.supabaseConfig, ...(parsed.supabaseConfig || {}) }
+      supabaseConfig: {
+        url: parsed.supabaseConfig?.url || def.supabaseConfig.url,
+        anonKey: parsed.supabaseConfig?.anonKey || def.supabaseConfig.anonKey
+      }
     };
   } catch (e) {
     return getDefaultDatabase();
@@ -141,13 +152,14 @@ function loadDatabase() {
 
 let db = loadDatabase();
 
-function saveDatabase() {
+function saveDatabase(skipCloudSync = false) {
   try {
     db.lastSyncedAt = new Date().toISOString();
     localStorage.setItem(DB_KEY, JSON.stringify(db));
     updateCartBadge();
     updateUnpaidBadge();
     updateSyncIndicator('Tersimpan & Auto-Sync Aktif');
+    if (!skipCloudSync) scheduleSupabaseSync();
   } catch (e) {
     updateSyncIndicator('Gagal Menyimpan Lokal');
   }
@@ -3594,6 +3606,7 @@ function renderSettingsPage() {
 
   document.getElementById('sb-url').value = db.supabaseConfig?.url || '';
   document.getElementById('sb-anon-key').value = db.supabaseConfig?.anonKey || '';
+  refreshSupabaseAuthStatus();
 
   // Metode Pembayaran
   const pmList = document.getElementById('settings-payment-methods-list');
@@ -3773,41 +3786,210 @@ function resetUserAccountForm() {
   document.getElementById('usr-password').value = '';
 }
 
+function getSupabaseClient() {
+  const url = (db.supabaseConfig?.url || '').trim();
+  const key = (db.supabaseConfig?.anonKey || '').trim();
+  if (!url || !key || !window.supabase?.createClient) return null;
+  const sig = `${url}|${key}`;
+  if (!supabaseClientInstance || supabaseClientSignature !== sig) {
+    supabaseClientInstance = window.supabase.createClient(url, key);
+    supabaseClientSignature = sig;
+  }
+  return supabaseClientInstance;
+}
+
+async function refreshSupabaseAuthStatus() {
+  const badge = document.getElementById('sb-auth-status');
+  if (!badge) return;
+  const client = getSupabaseClient();
+  if (!client) {
+    badge.textContent = 'SDK / Koneksi Belum Siap';
+    return;
+  }
+  try {
+    const { data } = await client.auth.getSession();
+    const email = data?.session?.user?.email;
+    if (email) {
+      badge.textContent = `Terhubung: ${email}`;
+      badge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300';
+    } else {
+      badge.textContent = 'Belum Login Cloud';
+      badge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-200 dark:bg-slate-800';
+    }
+  } catch (e) {
+    badge.textContent = 'Gagal Cek Sesi';
+  }
+}
+
+async function supabaseSignIn() {
+  if (!isAdminUser()) return;
+  const client = getSupabaseClient();
+  if (!client) return showPopup('Koneksi Belum Diatur', 'Isi URL dan Publishable/Anon Key Supabase terlebih dahulu.', 'warning');
+  const email = document.getElementById('sb-auth-email').value.trim();
+  const password = document.getElementById('sb-auth-password').value;
+  if (!email || !password) return showPopup('Data Belum Lengkap', 'Masukkan email dan password akun Supabase.', 'warning');
+
+  const { data, error } = await client.auth.signInWithPassword({ email, password });
+  if (error) return showPopup('Login Cloud Gagal', error.message, 'error');
+  await refreshSupabaseAuthStatus();
+  logActivity('Supabase Auth', `Login cloud sebagai ${data.user?.email || email}`);
+  showPopup('Login Cloud Berhasil', 'Akun Supabase terhubung. Anda dapat Sync atau Tarik data sekarang.', 'success');
+}
+
+async function supabaseSignUp() {
+  if (!isAdminUser()) return;
+  const client = getSupabaseClient();
+  if (!client) return showPopup('Koneksi Belum Diatur', 'Isi URL dan Publishable/Anon Key Supabase terlebih dahulu.', 'warning');
+  const email = document.getElementById('sb-auth-email').value.trim();
+  const password = document.getElementById('sb-auth-password').value;
+  if (!email || password.length < 6) return showPopup('Data Tidak Valid', 'Masukkan email valid dan password minimal 6 karakter.', 'warning');
+
+  const { data, error } = await client.auth.signUp({ email, password });
+  if (error) return showPopup('Daftar Cloud Gagal', error.message, 'error');
+  await refreshSupabaseAuthStatus();
+  const msg = data.session
+    ? 'Akun Supabase berhasil dibuat dan langsung login.'
+    : 'Pendaftaran berhasil. Silakan cek email untuk verifikasi lalu klik Masuk Cloud.';
+  showPopup('Akun Cloud Dibuat', msg, 'success');
+}
+
+async function supabaseSignOut() {
+  const client = getSupabaseClient();
+  if (!client) return;
+  await client.auth.signOut();
+  await refreshSupabaseAuthStatus();
+  showPopup('Keluar Cloud', 'Sesi cloud Supabase telah diakhiri.', 'info');
+}
+
+function scheduleSupabaseSync() {
+  if (supabaseSyncTimer) clearTimeout(supabaseSyncTimer);
+  supabaseSyncTimer = setTimeout(() => {
+    syncToSupabase(false);
+  }, 1500);
+}
+
+async function syncToSupabase(manual = false) {
+  const client = getSupabaseClient();
+  if (!client) {
+    if (manual) showPopup('Koneksi Belum Siap', 'Pastikan URL dan Key Supabase sudah diisi.', 'warning');
+    return;
+  }
+  try {
+    const { data: sessionData } = await client.auth.getSession();
+    const userId = sessionData?.session?.user?.id;
+    if (!userId) {
+      if (manual) showPopup('Belum Login Cloud', 'Silakan login akun Supabase terlebih dahulu pada panel Autentikasi Cloud.', 'warning');
+      return;
+    }
+
+    const { loggedInUserId, supabaseConfig, ...cleanPayload } = db;
+    const { error } = await client
+      .from('app_snapshots')
+      .upsert({
+        owner_id: userId,
+        payload: cleanPayload,
+        updated_at: new Date().toISOString()
+      }, { onConflict: 'owner_id' });
+
+    if (error) {
+      if (manual) showPopup('Gagal Sync Cloud', error.message, 'error');
+      return;
+    }
+    updateSyncIndicator('Tersimpan Lokal & Cloud');
+    if (manual) {
+      logActivity('Supabase Sync', 'Snapshot database berhasil disinkronkan ke cloud');
+      showPopup('Sync Cloud Berhasil', 'Seluruh data operasional berhasil disimpan ke Supabase.', 'success');
+    }
+  } catch (err) {
+    if (manual) showPopup('Gagal Sync Cloud', err.message || 'Terjadi kesalahan jaringan.', 'error');
+  }
+}
+
+async function pullFromSupabase() {
+  if (!isAdminUser()) return;
+  const client = getSupabaseClient();
+  if (!client) return showPopup('Koneksi Belum Siap', 'Pastikan URL dan Key Supabase sudah diisi.', 'warning');
+  const { data: sessionData } = await client.auth.getSession();
+  const userId = sessionData?.session?.user?.id;
+  if (!userId) return showPopup('Belum Login Cloud', 'Silakan login akun Supabase terlebih dahulu.', 'warning');
+
+  const { data, error } = await client
+    .from('app_snapshots')
+    .select('payload, updated_at')
+    .eq('owner_id', userId)
+    .maybeSingle();
+
+  if (error) return showPopup('Gagal Tarik Data', error.message, 'error');
+  if (!data?.payload) return showPopup('Data Cloud Kosong', 'Belum ada snapshot tersimpan di Supabase untuk akun ini.', 'info');
+
+  const def = getDefaultDatabase();
+  const currentSessionUser = db.loggedInUserId;
+  const currentSbConfig = db.supabaseConfig;
+  db = {
+    ...def,
+    ...data.payload,
+    store: { ...def.store, ...(data.payload.store || {}) },
+    theme: { ...def.theme, ...(data.payload.theme || {}) },
+    loggedInUserId: currentSessionUser,
+    supabaseConfig: currentSbConfig
+  };
+  saveDatabase(true);
+  applyGlobalTheme();
+  applyBrandingIdentity();
+  renderAll();
+  showPopup('Data Cloud Dimuat', `Data berhasil dipulihkan dari Supabase (${new Date(data.updated_at).toLocaleString('id-ID')}).`, 'success');
+}
+
 function saveSupabaseConfig() {
   if (!isAdminUser()) return;
   const url = document.getElementById('sb-url').value.trim();
   const anonKey = document.getElementById('sb-anon-key').value.trim();
   db.supabaseConfig = { url, anonKey };
+  supabaseClientInstance = null;
   logActivity('Konfigurasi Supabase', url ? `Endpoint ${url} disimpan` : 'Konfigurasi Supabase dikosongkan');
-  saveDatabase();
+  saveDatabase(true);
   applyBrandingIdentity();
+  refreshSupabaseAuthStatus();
   showPopup('Konfigurasi Disimpan', 'Pengaturan koneksi Supabase tersimpan.', 'success');
 }
 
 function showSupabaseSqlSchemaModal() {
   const sql = `-- Skrip SQL PostgreSQL & Row Level Security (Gusti Grafis)
+create table if not exists public.app_snapshots (
+  owner_id uuid primary key references auth.users(id) on delete cascade default auth.uid(),
+  payload jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+
 create table if not exists public.users_profiles (
   id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null references auth.users(id) on delete cascade default auth.uid(),
+  local_id text,
   fullname text not null,
-  username text unique not null,
+  username text not null,
   role text not null check (role in ('Admin', 'Kasir')),
   active boolean not null default true,
-  created_at timestamptz default now()
+  created_at timestamptz not null default now(),
+  unique (owner_id, username)
 );
 
 create table if not exists public.customers (
   id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null references auth.users(id) on delete cascade default auth.uid(),
+  local_id text,
   name text not null,
   wa text,
   address text,
   note text,
   registered_date date default current_date,
-  created_at timestamptz default now()
+  created_at timestamptz not null default now()
 );
 
 create table if not exists public.products (
   id uuid primary key default gen_random_uuid(),
-  code text unique not null,
+  owner_id uuid not null references auth.users(id) on delete cascade default auth.uid(),
+  local_id text,
+  code text not null,
   name text not null,
   category text,
   unit text default 'Pcs',
@@ -3817,12 +3999,15 @@ create table if not exists public.products (
   min_stock numeric not null default 15,
   is_service boolean not null default false,
   image_url text,
-  created_at timestamptz default now()
+  created_at timestamptz not null default now(),
+  unique (owner_id, code)
 );
 
 create table if not exists public.orders (
   id uuid primary key default gen_random_uuid(),
-  order_no text unique not null,
+  owner_id uuid not null references auth.users(id) on delete cascade default auth.uid(),
+  local_id text,
+  order_no text not null,
   customer_name text not null,
   customer_wa text,
   cashier_name text,
@@ -3838,13 +4023,11 @@ create table if not exists public.orders (
   pay_status text default 'Belum Bayar',
   status text default 'Aktif',
   items jsonb not null default '[]'::jsonb,
-  created_at timestamptz default now()
+  created_at timestamptz not null default now(),
+  unique (owner_id, order_no)
 );
 
-alter table public.users_profiles enable row level security;
-alter table public.customers enable row level security;
-alter table public.products enable row level security;
-alter table public.orders enable row level security;`;
+-- Lengkapnya tersedia di supabase/migrations/20261205000000_init_gusti_grafis_schema.sql`;
   document.getElementById('supabase-sql-textarea').value = sql;
   openModal('sql-schema-modal');
 }
