@@ -68,9 +68,6 @@
         </div>
         <h1 id="auth-brand-title" class="text-2xl font-black tracking-tight">Gusti Grafis</h1>
         <p id="auth-brand-sub" class="text-xs opacity-75">Jl. Pasundan Komplek Yuka I Blok E No. 3 RT. 28 RW. 6, Kalidoni, Palembang</p>
-        <div id="db-connection-pill" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold theme-accent-badge">
-          <i class="fa-solid fa-database"></i> <span id="db-mode-label">Database Lokal Terstruktur (Siap Supabase)</span>
-        </div>
       </div>
 
       <!-- Mode Switch: Masuk atau Daftar Akun -->
@@ -79,7 +76,7 @@
         <button type="button" id="auth-tab-setup" onclick="switchAuthMode('setup')" class="py-2.5 rounded-xl opacity-80 hover:opacity-100 transition">Daftar Akun</button>
       </div>
 
-      <!-- FORM LOGIN (LANGSUNG TERINTEGRASI SUPABASE) -->
+      <!-- FORM LOGIN -->
       <form id="login-form" onsubmit="handleLogin(event)" class="space-y-4">
         <div>
           <label class="block text-xs font-bold mb-1">Email</label>
@@ -102,7 +99,9 @@
       <!-- FORM DAFTAR AKUN (LANGSUNG TERINTEGRASI SUPABASE) -->
       <form id="setup-form" onsubmit="handleSetupAdmin(event)" class="hidden space-y-3.5">
         <div id="setup-admin-notice" class="p-3 rounded-xl text-[11px] font-semibold theme-accent-badge">
-          <i class="fa-solid fa-database mr-1"></i> Daftarkan akun untuk langsung terhubung ke database <strong>Supabase</strong>.
+        <div id="setup-admin-notice" class="p-3 rounded-xl text-[11px] font-semibold theme-accent-badge">
+          <i class="fa-solid fa-shield-halved mr-1"></i> Daftarkan akun <strong>Admin</strong> utama untuk memulai operasional Gusti Grafis.
+        </div>
         </div>
         <div>
           <label class="block text-xs font-bold mb-1">Nama Lengkap *</label>
@@ -306,7 +305,7 @@
             <div class="flex items-center gap-2 flex-wrap">
               <span id="header-date" class="text-xs sm:text-sm font-bold">Sabtu, 5 Desember 2026</span>
               <span id="sync-status-badge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-extrabold border border-emerald-500/30">
-                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 sync-dot"></span> <span id="sync-status-text">Tersimpan &amp; Auto-Sync Aktif</span>
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 sync-dot"></span> <span id="sync-status-text">Online</span>
               </span>
             </div>
             <p id="header-store-sub" class="text-[11px] opacity-75 truncate max-w-md">Gusti Grafis • WA: 081227225545</p>
@@ -321,7 +320,7 @@
           </div>
 
           <!-- TOMBOL REFRESH GLOBAL -->
-          <button onclick="manualRefreshAll()" title="Refresh &amp; Sinkronkan Semua Data" class="p-2.5 rounded-xl border hover:opacity-80 transition" style="border-color: var(--color-border);">
+          <button onclick="manualRefreshAll()" title="Muat Ulang Data" class="p-2.5 rounded-xl border hover:opacity-80 transition" style="border-color: var(--color-border);">
             <i id="global-refresh-icon" class="fa-solid fa-arrows-rotate" style="color: var(--color-primary);"></i>
           </button>
 
@@ -808,7 +807,7 @@
         <section id="tab-penjualan_lap" class="tab-section hidden space-y-6">
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <h3 class="text-xl sm:text-2xl font-extrabold">Laporan Penjualan (Khusus Admin)</h3>
+              <h3 class="text-xl sm:text-2xl font-extrabold">Laporan Penjualan</h3>
               <p class="text-xs sm:text-sm opacity-75">Filter berdasarkan tanggal, pelanggan, produk, kode produk, nomor pesanan, kasir, status pembayaran, dan status produksi.</p>
             </div>
             <div class="flex flex-wrap gap-2">
@@ -929,7 +928,7 @@
         <section id="tab-produk" class="tab-section hidden space-y-6">
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <h3 class="text-xl sm:text-2xl font-extrabold">Produk &amp; Barcode (Khusus Admin)</h3>
+              <h3 class="text-xl sm:text-2xl font-extrabold">Produk &amp; Barcode</h3>
               <p class="text-xs sm:text-sm opacity-75">Upload foto produk (HP/komputer), barcode otomatis, satuan lengkap, minimum stok, dan histori pergerakan stok.</p>
             </div>
             <div class="flex flex-wrap gap-2">
@@ -968,7 +967,7 @@
                     <button type="button" onclick="document.getElementById('prod-file-input').click()" class="px-3 py-1.5 rounded-xl border font-bold" style="border-color: var(--color-border);">Ganti</button>
                     <button type="button" onclick="clearProductImageSelection()" class="px-3 py-1.5 rounded-xl bg-rose-600/15 text-rose-600 font-bold">Hapus</button>
                   </div>
-                  <div id="prod-upload-status" class="text-[11px] opacity-75">Tersimpan permanen ke database &amp; Supabase Storage (jika terkonfigurasi).</div>
+                  <div id="prod-upload-status" class="text-[11px] opacity-75"></div>
                 </div>
               </div>
 
@@ -1206,7 +1205,7 @@
         <section id="tab-kulakan" class="tab-section hidden space-y-6">
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <h3 class="text-xl sm:text-2xl font-extrabold">Kulakan / Pembelian Stok (Khusus Admin)</h3>
+              <h3 class="text-xl sm:text-2xl font-extrabold">Kulakan / Pembelian Stok</h3>
               <p class="text-xs sm:text-sm opacity-75">Menambah stok otomatis, penyesuaian selisih saat edit/pembatalan tanpa duplikasi, serta tunai/kredit.</p>
             </div>
             <div class="flex gap-2">
@@ -1297,7 +1296,7 @@
         <section id="tab-supplier" class="tab-section hidden space-y-6">
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <h3 class="text-xl sm:text-2xl font-extrabold">Supplier (Khusus Admin)</h3>
+              <h3 class="text-xl sm:text-2xl font-extrabold">Supplier</h3>
               <p class="text-xs sm:text-sm opacity-75">Kelola pemasok bahan percetakan, histori pembelian, dan pantau utang supplier.</p>
             </div>
             <button type="button" onclick="manualRefreshAll('supplier')" class="self-start px-3.5 py-2 rounded-xl glass-card border text-xs font-extrabold flex items-center gap-1.5">
@@ -1359,7 +1358,7 @@
         <section id="tab-promo" class="tab-section hidden space-y-6">
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <h3 class="text-xl sm:text-2xl font-extrabold">Promo &amp; Diskon (Khusus Admin)</h3>
+              <h3 class="text-xl sm:text-2xl font-extrabold">Promo &amp; Diskon</h3>
               <p class="text-xs sm:text-sm opacity-75">Atur diskon nominal, persentase, minimal pembelian, periode berlaku, dan status aktif/nonaktif untuk Kasir.</p>
             </div>
             <button type="button" onclick="manualRefreshAll('promo')" class="self-start px-3.5 py-2 rounded-xl glass-card border text-xs font-extrabold flex items-center gap-1.5">
@@ -1431,7 +1430,7 @@
         <section id="tab-laporan" class="tab-section hidden space-y-6">
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <h3 class="text-xl sm:text-2xl font-extrabold">Laporan Keuangan &amp; Arus Kas (Khusus Admin)</h3>
+              <h3 class="text-xl sm:text-2xl font-extrabold">Laporan Keuangan &amp; Arus Kas</h3>
               <p class="text-xs sm:text-sm opacity-75">Pembayaran piutang dicatat sebagai arus kas masuk terpisah agar tidak dihitung ganda sebagai penjualan baru.</p>
             </div>
             <div class="flex flex-wrap gap-2">
@@ -1565,7 +1564,7 @@
         <section id="tab-data" class="tab-section hidden space-y-6">
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <h3 class="text-xl sm:text-2xl font-extrabold">Data &amp; Kalkulator Cetak (Khusus Admin)</h3>
+              <h3 class="text-xl sm:text-2xl font-extrabold">Data &amp; Kalkulator Cetak</h3>
               <p class="text-xs sm:text-sm opacity-75">Kalkulator Nota NCR (harga &amp; aktif/nonaktif independen per material), Susunan Kertas, Kalkulator HPP Dinamis, dan Histori Perhitungan.</p>
             </div>
             <button type="button" onclick="manualRefreshAll('data')" class="self-start px-3.5 py-2 rounded-xl glass-card border text-xs font-extrabold flex items-center gap-1.5">
@@ -1789,7 +1788,7 @@
         <section id="tab-ai" class="tab-section hidden space-y-6">
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <h3 class="text-xl sm:text-2xl font-extrabold">Asisten AI Percetakan (Khusus Admin)</h3>
+              <h3 class="text-xl sm:text-2xl font-extrabold">Asisten AI Percetakan</h3>
               <p class="text-xs sm:text-sm opacity-75">Akses ChatGPT &amp; Gemini serta kelola topik bantuan AI (tambah, edit, hapus, urutan, aktif/nonaktif).</p>
             </div>
             <button type="button" onclick="manualRefreshAll('ai')" class="self-start px-3.5 py-2 rounded-xl glass-card border text-xs font-extrabold flex items-center gap-1.5">
@@ -1868,8 +1867,8 @@
         <section id="tab-pengaturan" class="tab-section hidden space-y-6">
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <h3 class="text-xl sm:text-2xl font-extrabold">Pengaturan Sistem (Khusus Admin)</h3>
-              <p class="text-xs sm:text-sm opacity-75">Identitas &amp; Logo, Tema Warna Global (CSS Variables), Metode Pembayaran, Akun &amp; Password Hashed, Koneksi Supabase, dan Audit Log.</p>
+              <h3 class="text-xl sm:text-2xl font-extrabold">Pengaturan Sistem</h3>
+              <p class="text-xs sm:text-sm opacity-75">Kelola identitas usaha, tema tampilan, metode pembayaran, akun pengguna, dan cadangan data.</p>
             </div>
             <button type="button" onclick="manualRefreshAll('pengaturan')" class="self-start px-3.5 py-2 rounded-xl glass-card border text-xs font-extrabold flex items-center gap-1.5">
               <i class="fa-solid fa-rotate"></i> Refresh Data
@@ -1879,7 +1878,7 @@
           <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <!-- 13A. IDENTITAS USAHA & LOGO -->
             <div class="glass-card rounded-2xl p-5 space-y-4 text-xs">
-              <h4 class="font-extrabold text-base"><i class="fa-solid fa-store mr-2" style="color: var(--color-primary);"></i>13A. Identitas Usaha &amp; Logo</h4>
+              <h4 class="font-extrabold text-base"><i class="fa-solid fa-store mr-2" style="color: var(--color-primary);"></i>Identitas Usaha &amp; Logo</h4>
               <div class="flex items-center gap-3 p-3 rounded-2xl border" style="border-color: var(--color-border);">
                 <img id="set-logo-preview" src="https://placehold.co/80x80/7C3AED/FFFFFF?text=GG" onerror="this.src='https://placehold.co/80x80/7C3AED/FFFFFF?text=GG'" class="w-16 h-16 rounded-2xl object-cover border shrink-0" style="border-color: var(--color-border);" />
                 <div class="space-y-1.5">
@@ -1923,7 +1922,7 @@
 
             <!-- 13B. PENGATURAN WARNA GLOBAL (CSS VARIABLES + PRESETS) -->
             <div class="glass-card rounded-2xl p-5 space-y-4 text-xs">
-              <h4 class="font-extrabold text-base"><i class="fa-solid fa-palette mr-2" style="color: var(--color-primary);"></i>13B. Pengaturan Warna Global &amp; Preset</h4>
+              <h4 class="font-extrabold text-base"><i class="fa-solid fa-palette mr-2" style="color: var(--color-primary);"></i>Tema Warna &amp; Preset</h4>
               <div class="flex flex-wrap gap-1.5">
                 <button type="button" onclick="applyThemePreset('lavender')" class="px-3 py-1.5 rounded-xl bg-violet-600 text-white font-bold">Lavender</button>
                 <button type="button" onclick="applyThemePreset('purple')" class="px-3 py-1.5 rounded-xl bg-purple-700 text-white font-bold">Purple</button>
@@ -1936,21 +1935,21 @@
 
               <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
                 <div>
-                  <label class="block font-bold mb-1">--color-primary</label>
+                  <label class="block font-bold mb-1">Warna Utama</label>
                   <div class="flex items-center gap-1.5">
                     <input type="color" id="theme-primary-picker" oninput="syncColorHex('primary', this.value)" class="w-9 h-8 rounded cursor-pointer" />
                     <input type="text" id="theme-primary-hex" oninput="syncColorPicker('primary', this.value)" class="flex-1 px-2 py-1.5 rounded-lg bg-white/80 dark:bg-slate-900/80 border font-mono" style="border-color: var(--color-border);" />
                   </div>
                 </div>
                 <div>
-                  <label class="block font-bold mb-1">--color-secondary</label>
+                  <label class="block font-bold mb-1">Warna Sekunder</label>
                   <div class="flex items-center gap-1.5">
                     <input type="color" id="theme-secondary-picker" oninput="syncColorHex('secondary', this.value)" class="w-9 h-8 rounded cursor-pointer" />
                     <input type="text" id="theme-secondary-hex" oninput="syncColorPicker('secondary', this.value)" class="flex-1 px-2 py-1.5 rounded-lg bg-white/80 dark:bg-slate-900/80 border font-mono" style="border-color: var(--color-border);" />
                   </div>
                 </div>
                 <div>
-                  <label class="block font-bold mb-1">--color-accent</label>
+                  <label class="block font-bold mb-1">Warna Aksen</label>
                   <div class="flex items-center gap-1.5">
                     <input type="color" id="theme-accent-picker" oninput="syncColorHex('accent', this.value)" class="w-9 h-8 rounded cursor-pointer" />
                     <input type="text" id="theme-accent-hex" oninput="syncColorPicker('accent', this.value)" class="flex-1 px-2 py-1.5 rounded-lg bg-white/80 dark:bg-slate-900/80 border font-mono" style="border-color: var(--color-border);" />
@@ -1966,7 +1965,7 @@
 
             <!-- 13C. METODE PEMBAYARAN -->
             <div class="glass-card rounded-2xl p-5 space-y-4 text-xs">
-              <h4 class="font-extrabold text-base"><i class="fa-solid fa-credit-card mr-2" style="color: var(--color-primary);"></i>13C. Metode Pembayaran</h4>
+              <h4 class="font-extrabold text-base"><i class="fa-solid fa-credit-card mr-2" style="color: var(--color-primary);"></i>Metode Pembayaran</h4>
               <form onsubmit="savePaymentMethodForm(event)" class="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <input type="text" id="pm-name" required placeholder="Nama (misal: DANA / BCA)" class="px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
                 <select id="pm-type" class="px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);">
@@ -1982,7 +1981,7 @@
 
             <!-- 13D. MANAJEMEN AKUN & PASSWORD HASHED -->
             <div class="glass-card rounded-2xl p-5 space-y-4 text-xs">
-              <h4 class="font-extrabold text-base"><i class="fa-solid fa-user-shield mr-2" style="color: var(--color-primary);"></i>13D. Manajemen Akun (Admin &amp; Kasir)</h4>
+              <h4 class="font-extrabold text-base"><i class="fa-solid fa-user-shield mr-2" style="color: var(--color-primary);"></i>Manajemen Akun</h4>
               <form onsubmit="saveUserAccountForm(event)" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <input type="hidden" id="usr-edit-id" />
                 <input type="text" id="usr-fullname" required placeholder="Nama Lengkap" class="px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
@@ -2005,21 +2004,13 @@
               <div id="settings-users-list" class="space-y-2 max-h-52 overflow-y-auto"></div>
             </div>
 
-            <!-- KONEKSI SUPABASE POSTGRESQL / STORAGE & BACKUP/RESTORE -->
+            <!-- SINKRONISASI DATA, CADANGAN & RIWAYAT AKTIVITAS -->
             <div class="lg:col-span-2 glass-card rounded-2xl p-5 space-y-4 text-xs">
-              <h4 class="font-extrabold text-base"><i class="fa-solid fa-database mr-2" style="color: var(--color-primary);"></i>Koneksi Database Supabase, Backup/Restore &amp; Activity Log</h4>
-              <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-                <input type="text" id="sb-url" placeholder="https://xxxx.supabase.co" class="px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-mono outline-none" style="border-color: var(--color-border);" />
-                <input type="password" id="sb-anon-key" placeholder="Supabase Publishable / Anon Key" class="px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-mono outline-none" style="border-color: var(--color-border);" />
-                <div class="flex gap-2">
-                  <button type="button" onclick="saveSupabaseConfig()" class="flex-1 px-3 py-2 rounded-xl theme-primary-btn font-extrabold">Simpan Koneksi</button>
-                  <button type="button" onclick="showSupabaseSqlSchemaModal()" class="px-3 py-2 rounded-xl theme-accent-badge font-extrabold">SQL Schema &amp; RLS</button>
-                </div>
-              </div>
+              <h4 class="font-extrabold text-base"><i class="fa-solid fa-rotate mr-2" style="color: var(--color-primary);"></i>Sinkronisasi, Cadangan Data &amp; Riwayat Aktivitas</h4>
 
               <div class="p-3 rounded-xl border space-y-2.5 bg-white/50 dark:bg-slate-900/40" style="border-color: var(--color-border);">
                 <div class="flex flex-wrap items-center justify-between gap-2">
-                  <div class="font-extrabold text-xs"><i class="fa-solid fa-database mr-1.5" style="color: var(--color-primary);"></i>Status Database Supabase (Full Online)</div>
+                  <div class="font-extrabold text-xs"><i class="fa-solid fa-user-check mr-1.5" style="color: var(--color-primary);"></i>Status Akun &amp; Sinkronisasi</div>
                   <span id="sb-auth-status" class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-200 dark:bg-slate-800">Memeriksa sesi...</span>
                 </div>
                 <div class="flex flex-wrap gap-2">
@@ -2027,23 +2018,23 @@
                     <i class="fa-solid fa-rotate"></i> Sinkronkan Sekarang
                   </button>
                   <button type="button" onclick="pullFromSupabase()" class="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold flex items-center gap-1.5">
-                    <i class="fa-solid fa-download"></i> Muat Ulang dari Database
+                    <i class="fa-solid fa-download"></i> Muat Ulang Data
                   </button>
                 </div>
               </div>
 
               <div class="flex flex-wrap gap-2 pt-1">
                 <button type="button" onclick="downloadBackupJson()" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold flex items-center gap-1.5">
-                  <i class="fa-solid fa-download"></i> Backup JSON
+                  <i class="fa-solid fa-download"></i> Unduh Cadangan
                 </button>
                 <label class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold flex items-center gap-1.5 cursor-pointer">
-                  <i class="fa-solid fa-upload"></i> Restore JSON
+                  <i class="fa-solid fa-upload"></i> Pulihkan Data
                   <input type="file" accept=".json" onchange="restoreBackupJson(event)" class="hidden" />
                 </label>
               </div>
 
               <div class="pt-2 border-t" style="border-color: var(--color-border);">
-                <div class="font-extrabold mb-2">Audit &amp; Activity Log Terbaru</div>
+                <div class="font-extrabold mb-2">Riwayat Aktivitas Terbaru</div>
                 <div id="activity-log-list" class="space-y-1.5 max-h-48 overflow-y-auto"></div>
               </div>
             </div>
@@ -2236,20 +2227,6 @@
       </div>
       <div id="prod-detail-content" class="space-y-3 text-xs"></div>
       <button type="button" onclick="printBarcodeModal()" class="w-full py-2.5 rounded-xl theme-primary-btn text-xs font-extrabold"><i class="fa-solid fa-print mr-1"></i> Cetak Barcode</button>
-    </div>
-  </div>
-
-  <!-- ===================================================================== -->
-  <!-- MODAL SQL SCHEMA SUPABASE POSTGRESQL + RLS                            -->
-  <!-- ===================================================================== -->
-  <div id="sql-schema-modal" class="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs hidden items-center justify-center p-4 overflow-y-auto">
-    <div class="glass-card rounded-3xl max-w-2xl w-full p-5 space-y-3 my-auto text-xs">
-      <div class="flex items-center justify-between border-b pb-2" style="border-color: var(--color-border);">
-        <h4 class="font-black text-sm">Skrip SQL PostgreSQL &amp; RLS (Gusti Grafis)</h4>
-        <button onclick="closeModal('sql-schema-modal')" class="p-1.5 rounded-xl hover:bg-black/10"><i class="fa-solid fa-xmark"></i></button>
-      </div>
-      <textarea id="supabase-sql-textarea" rows="14" readonly class="w-full p-3 rounded-xl bg-slate-950 text-emerald-300 font-mono text-[11px] outline-none"></textarea>
-      <button type="button" onclick="copySupabaseSql()" class="px-4 py-2 rounded-xl theme-primary-btn font-extrabold"><i class="fa-regular fa-copy mr-1"></i> Salin SQL Schema</button>
     </div>
   </div>
 

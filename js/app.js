@@ -161,10 +161,10 @@ function saveDatabase(skipCloudSync = false) {
     localStorage.setItem(DB_KEY, JSON.stringify(db));
     updateCartBadge();
     updateUnpaidBadge();
-    updateSyncIndicator('Tersimpan & Auto-Sync Aktif');
+    updateSyncIndicator('Tersimpan');
     if (!skipCloudSync) scheduleSupabaseSync();
   } catch (e) {
-    updateSyncIndicator('Gagal Menyimpan Lokal');
+    updateSyncIndicator('Gagal Menyimpan');
   }
 }
 
@@ -452,14 +452,14 @@ async function completeCloudSessionLogin(sbUser, preferredName = '') {
   if (!pullRes?.hasData) {
     await syncToSupabase(false);
   }
-  updateSyncIndicator('Online • Supabase');
+  updateSyncIndicator('Online');
   return true;
 }
 
 async function handleLogin(e) {
   e.preventDefault();
   const client = getSupabaseClient();
-  if (!client) return showPopup('Koneksi Belum Siap', 'Konfigurasi Supabase belum tersedia.', 'error');
+  if (!client) return showPopup('Koneksi Belum Siap', 'Layanan koneksi belum tersedia.', 'error');
   const btn = document.getElementById('login-submit-btn');
   btn.disabled = true;
   try {
@@ -474,7 +474,7 @@ async function handleLogin(e) {
     document.getElementById('login-password').value = '';
     await completeCloudSessionLogin(data.user);
     logActivity('Login', `Masuk ke sistem (${email})`);
-    showPopup('Berhasil Masuk', `Selamat datang! Data dimuat langsung dari Supabase.`, 'success');
+    showPopup('Berhasil Masuk', `Selamat datang, ${email}.`, 'success');
   } finally {
     btn.disabled = false;
   }
@@ -483,7 +483,7 @@ async function handleLogin(e) {
 async function handleSetupAdmin(e) {
   e.preventDefault();
   const client = getSupabaseClient();
-  if (!client) return showPopup('Koneksi Belum Siap', 'Konfigurasi Supabase belum tersedia.', 'error');
+  if (!client) return showPopup('Koneksi Belum Siap', 'Layanan koneksi belum tersedia.', 'error');
   const btn = document.getElementById('setup-submit-btn');
   if (btn) btn.disabled = true;
   try {
@@ -510,7 +510,7 @@ async function handleSetupAdmin(e) {
     if (data.session?.user) {
       await completeCloudSessionLogin(data.session.user, fullname);
       logActivity('Registrasi Akun', `Akun ${fullname} (${email}) dibuat`);
-      showPopup('Akun Berhasil Dibuat', `Selamat datang, ${fullname}. Terhubung penuh ke Supabase.`, 'success');
+      showPopup('Akun Berhasil Dibuat', `Selamat datang, ${fullname}.`, 'success');
     } else {
       switchAuthMode('login');
       showPopup('Verifikasi Email', 'Akun berhasil dibuat. Silakan cek email Anda untuk konfirmasi lalu masuk.', 'info');
@@ -574,13 +574,6 @@ function applyBrandingIdentity() {
   if (wa) wa.innerHTML = `<i class="fa-brands fa-whatsapp mr-1"></i> ${s.wa} • <span id="dash-user-greeting">${u ? u.fullname : ''}</span>`;
   const rolePill = document.getElementById('dash-user-role-pill');
   if (rolePill && u) rolePill.textContent = u.role;
-
-  const dbLabel = document.getElementById('db-mode-label');
-  if (dbLabel) {
-    dbLabel.textContent = (db.supabaseConfig?.url && db.supabaseConfig?.anonKey)
-      ? 'Supabase Terkonfigurasi + Auto-Sync'
-      : 'Database Terstruktur + Auto-Sync';
-  }
 
   if (s.logoUrl) {
     ['auth-brand-logo', 'sidebar-logo-box', 'dash-logo-box'].forEach(boxId => {
@@ -2285,7 +2278,7 @@ function saveProductForm(e) {
   toggleProductForm(false);
   renderProductsTable();
   renderStockMovementsTable();
-  showPopup('Produk Tersimpan', `${name} berhasil disimpan ke database.`, 'success');
+  showPopup('Produk Tersimpan', `${name} berhasil disimpan.`, 'success');
 }
 
 function editProduct(id) {
@@ -3630,8 +3623,10 @@ function renderSettingsPage() {
   document.getElementById('set-store-footer').value = db.store.footerNote || '';
   document.getElementById('set-logo-preview').src = db.store.logoUrl || 'https://placehold.co/80x80/7C3AED/FFFFFF?text=GG';
 
-  document.getElementById('sb-url').value = db.supabaseConfig?.url || '';
-  document.getElementById('sb-anon-key').value = db.supabaseConfig?.anonKey || '';
+  const sbUrlEl = document.getElementById('sb-url');
+  const sbKeyEl = document.getElementById('sb-anon-key');
+  if (sbUrlEl) sbUrlEl.value = db.supabaseConfig?.url || '';
+  if (sbKeyEl) sbKeyEl.value = db.supabaseConfig?.anonKey || '';
   refreshSupabaseAuthStatus();
 
   // Metode Pembayaran
@@ -3829,7 +3824,7 @@ async function refreshSupabaseAuthStatus() {
   if (!badge) return;
   const client = getSupabaseClient();
   if (!client) {
-    badge.textContent = 'SDK / Koneksi Belum Siap';
+    badge.textContent = 'Belum Terhubung';
     return;
   }
   try {
@@ -3839,7 +3834,7 @@ async function refreshSupabaseAuthStatus() {
       badge.textContent = `Terhubung: ${email}`;
       badge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300';
     } else {
-      badge.textContent = 'Belum Login Cloud';
+      badge.textContent = 'Belum Masuk';
       badge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-200 dark:bg-slate-800';
     }
   } catch (e) {
@@ -3850,33 +3845,33 @@ async function refreshSupabaseAuthStatus() {
 async function supabaseSignIn() {
   if (!isAdminUser()) return;
   const client = getSupabaseClient();
-  if (!client) return showPopup('Koneksi Belum Diatur', 'Isi URL dan Publishable/Anon Key Supabase terlebih dahulu.', 'warning');
+  if (!client) return showPopup('Koneksi Belum Siap', 'Layanan koneksi belum tersedia.', 'warning');
   const email = document.getElementById('sb-auth-email').value.trim();
   const password = document.getElementById('sb-auth-password').value;
-  if (!email || !password) return showPopup('Data Belum Lengkap', 'Masukkan email dan password akun Supabase.', 'warning');
+  if (!email || !password) return showPopup('Data Belum Lengkap', 'Masukkan email dan password akun.', 'warning');
 
   const { data, error } = await client.auth.signInWithPassword({ email, password });
-  if (error) return showPopup('Login Cloud Gagal', error.message, 'error');
+  if (error) return showPopup('Login Gagal', error.message, 'error');
   await refreshSupabaseAuthStatus();
-  logActivity('Supabase Auth', `Login cloud sebagai ${data.user?.email || email}`);
-  showPopup('Login Cloud Berhasil', 'Akun Supabase terhubung. Anda dapat Sync atau Tarik data sekarang.', 'success');
+  logActivity('Login Akun', `Masuk sebagai ${data.user?.email || email}`);
+  showPopup('Berhasil Masuk', 'Akun terhubung. Anda dapat menyimpan atau memuat data sekarang.', 'success');
 }
 
 async function supabaseSignUp() {
   if (!isAdminUser()) return;
   const client = getSupabaseClient();
-  if (!client) return showPopup('Koneksi Belum Diatur', 'Isi URL dan Publishable/Anon Key Supabase terlebih dahulu.', 'warning');
+  if (!client) return showPopup('Koneksi Belum Siap', 'Layanan koneksi belum tersedia.', 'warning');
   const email = document.getElementById('sb-auth-email').value.trim();
   const password = document.getElementById('sb-auth-password').value;
   if (!email || password.length < 6) return showPopup('Data Tidak Valid', 'Masukkan email valid dan password minimal 6 karakter.', 'warning');
 
   const { data, error } = await client.auth.signUp({ email, password });
-  if (error) return showPopup('Daftar Cloud Gagal', error.message, 'error');
+  if (error) return showPopup('Pendaftaran Gagal', error.message, 'error');
   await refreshSupabaseAuthStatus();
   const msg = data.session
-    ? 'Akun Supabase berhasil dibuat dan langsung login.'
-    : 'Pendaftaran berhasil. Silakan cek email untuk verifikasi lalu klik Masuk Cloud.';
-  showPopup('Akun Cloud Dibuat', msg, 'success');
+    ? 'Akun berhasil dibuat dan langsung terhubung.'
+    : 'Pendaftaran berhasil. Silakan cek email untuk verifikasi lalu klik Masuk.';
+  showPopup('Akun Dibuat', msg, 'success');
 }
 
 async function supabaseSignOut() {
@@ -3884,7 +3879,7 @@ async function supabaseSignOut() {
   if (!client) return;
   await client.auth.signOut();
   await refreshSupabaseAuthStatus();
-  showPopup('Keluar Cloud', 'Sesi cloud Supabase telah diakhiri.', 'info');
+  showPopup('Keluar Akun', 'Sesi akun telah diakhiri.', 'info');
 }
 
 async function syncRelationalTablesToSupabase(client, userId) {
@@ -4013,7 +4008,7 @@ function subscribeSupabaseRealtime(userId) {
         const remoteUpdated = payload?.new?.updated_at ? new Date(payload.new.updated_at).getTime() : 0;
         if (remoteUpdated && remoteUpdated - lastCloudPushAt > 2500) {
           await pullFromSupabase({ silent: true });
-          updateSyncIndicator('Realtime Sync • Supabase');
+          updateSyncIndicator('Online');
         }
       }
     )
@@ -4023,7 +4018,7 @@ function subscribeSupabaseRealtime(userId) {
 function scheduleSupabaseSync() {
   if (!navigator.onLine) {
     pendingCloudSync = true;
-    updateSyncIndicator('Offline • Antre Sync Cloud');
+    updateSyncIndicator('Offline');
     return;
   }
   if (supabaseSyncTimer) clearTimeout(supabaseSyncTimer);
@@ -4035,12 +4030,12 @@ function scheduleSupabaseSync() {
 async function syncToSupabase(manual = false) {
   const client = getSupabaseClient();
   if (!client) {
-    if (manual) showPopup('Koneksi Belum Siap', 'Pastikan URL dan Key Supabase sudah diisi.', 'warning');
+    if (manual) showPopup('Koneksi Belum Siap', 'Layanan koneksi belum tersedia.', 'warning');
     return;
   }
   if (!navigator.onLine) {
     pendingCloudSync = true;
-    updateSyncIndicator('Offline • Antre Sync Cloud');
+    updateSyncIndicator('Offline');
     if (manual) showPopup('Sedang Offline', 'Perubahan disimpan sementara dan akan otomatis dikirim saat online.', 'warning');
     return;
   }
@@ -4048,7 +4043,7 @@ async function syncToSupabase(manual = false) {
     const { data: sessionData } = await client.auth.getSession();
     const userId = sessionData?.session?.user?.id;
     if (!userId) {
-      if (manual) showPopup('Belum Login Cloud', 'Silakan login akun Supabase terlebih dahulu pada panel Autentikasi Cloud.', 'warning');
+      if (manual) showPopup('Belum Masuk', 'Silakan masuk dengan akun Anda terlebih dahulu.', 'warning');
       return;
     }
 
@@ -4064,18 +4059,18 @@ async function syncToSupabase(manual = false) {
       }, { onConflict: 'owner_id' });
 
     if (error) {
-      if (manual) showPopup('Gagal Sync Cloud', error.message, 'error');
+      if (manual) showPopup('Gagal Sinkronisasi', error.message, 'error');
       return;
     }
     pendingCloudSync = false;
     await syncRelationalTablesToSupabase(client, userId);
-    updateSyncIndicator('Online • Supabase Cloud');
+    updateSyncIndicator('Online');
     if (manual) {
-      logActivity('Supabase Sync', 'Database & tabel relasional berhasil disinkronkan ke cloud');
-      showPopup('Sync Cloud Berhasil', 'Seluruh data operasional berhasil disimpan ke Supabase.', 'success');
+      logActivity('Sinkronisasi Data', 'Seluruh data operasional berhasil disimpan');
+      showPopup('Sinkronisasi Berhasil', 'Seluruh data operasional berhasil disimpan.', 'success');
     }
   } catch (err) {
-    if (manual) showPopup('Gagal Sync Cloud', err.message || 'Terjadi kesalahan jaringan.', 'error');
+    if (manual) showPopup('Gagal Sinkronisasi', err.message || 'Terjadi kesalahan jaringan.', 'error');
   }
 }
 
@@ -4084,13 +4079,13 @@ async function pullFromSupabase(options = {}) {
   if (!silent && !isAdminUser()) return { hasData: false };
   const client = getSupabaseClient();
   if (!client) {
-    if (!silent) showPopup('Koneksi Belum Siap', 'Pastikan URL dan Key Supabase sudah diisi.', 'warning');
+    if (!silent) showPopup('Koneksi Belum Siap', 'Layanan koneksi belum tersedia.', 'warning');
     return { hasData: false };
   }
   const { data: sessionData } = await client.auth.getSession();
   const userId = sessionData?.session?.user?.id;
   if (!userId) {
-    if (!silent) showPopup('Belum Login Cloud', 'Silakan login akun Supabase terlebih dahulu.', 'warning');
+    if (!silent) showPopup('Belum Masuk', 'Silakan masuk dengan akun Anda terlebih dahulu.', 'warning');
     return { hasData: false };
   }
 
@@ -4101,11 +4096,11 @@ async function pullFromSupabase(options = {}) {
     .maybeSingle();
 
   if (error) {
-    if (!silent) showPopup('Gagal Tarik Data', error.message, 'error');
+    if (!silent) showPopup('Gagal Memuat Data', error.message, 'error');
     return { hasData: false, error };
   }
   if (!data?.payload) {
-    if (!silent) showPopup('Data Cloud Kosong', 'Belum ada snapshot tersimpan di Supabase untuk akun ini.', 'info');
+    if (!silent) showPopup('Data Kosong', 'Belum ada data tersimpan untuk akun ini.', 'info');
     return { hasData: false };
   }
 
@@ -4125,22 +4120,21 @@ async function pullFromSupabase(options = {}) {
   applyBrandingIdentity();
   if (getCurrentUser()) renderAll();
   if (!silent) {
-    showPopup('Data Cloud Dimuat', `Data berhasil dipulihkan dari Supabase (${new Date(data.updated_at).toLocaleString('id-ID')}).`, 'success');
+    showPopup('Data Dimuat', `Data berhasil dimuat (${new Date(data.updated_at).toLocaleString('id-ID')}).`, 'success');
   }
   return { hasData: true, updatedAt: data.updated_at };
 }
 
 function saveSupabaseConfig() {
   if (!isAdminUser()) return;
-  const url = document.getElementById('sb-url').value.trim();
-  const anonKey = document.getElementById('sb-anon-key').value.trim();
+  const url = document.getElementById('sb-url')?.value.trim() || '';
+  const anonKey = document.getElementById('sb-anon-key')?.value.trim() || '';
   db.supabaseConfig = { url, anonKey };
   supabaseClientInstance = null;
-  logActivity('Konfigurasi Supabase', url ? `Endpoint ${url} disimpan` : 'Konfigurasi Supabase dikosongkan');
   saveDatabase(true);
   applyBrandingIdentity();
   refreshSupabaseAuthStatus();
-  showPopup('Konfigurasi Disimpan', 'Pengaturan koneksi Supabase tersimpan.', 'success');
+  showPopup('Pengaturan Disimpan', 'Pengaturan koneksi berhasil disimpan.', 'success');
 }
 
 function showSupabaseSqlSchemaModal() {
@@ -4238,7 +4232,7 @@ function downloadBackupJson() {
   a.download = `gusti-grafis-backup-${todayIsoDate()}.json`;
   a.click();
   URL.revokeObjectURL(url);
-  showPopup('Backup Diunduh', 'File backup JSON berhasil diunduh.', 'success');
+  showPopup('Cadangan Diunduh', 'File cadangan data berhasil diunduh.', 'success');
 }
 
 function restoreBackupJson(event) {
@@ -4255,9 +4249,9 @@ function restoreBackupJson(event) {
       applyGlobalTheme();
       applyBrandingIdentity();
       renderSettingsPage();
-      showPopup('Restore Berhasil', 'Data berhasil dipulihkan dari file backup.', 'success');
+      showPopup('Pemulihan Berhasil', 'Data berhasil dipulihkan dari file cadangan.', 'success');
     } catch (err) {
-      showPopup('File Backup Tidak Valid', 'Pastikan file berformat JSON Gusti Grafis yang sah.', 'error');
+      showPopup('File Cadangan Tidak Valid', 'Pastikan file cadangan yang dipilih valid.', 'error');
     }
   };
   reader.readAsText(file);
@@ -4269,7 +4263,7 @@ function restoreBackupJson(event) {
 function exportSheetToXlsx(rows, sheetName, fileName) {
   try {
     if (typeof XLSX === 'undefined') {
-      showPopup('Library Excel Belum Siap', 'Periksa koneksi internet untuk memuat SheetJS.', 'error');
+      showPopup('Gagal Ekspor Excel', 'Periksa koneksi internet Anda lalu coba lagi.', 'error');
       return;
     }
     const ws = XLSX.utils.json_to_sheet(rows.length > 0 ? rows : [{ Info: 'Tidak ada data' }]);
@@ -4375,11 +4369,11 @@ function renderPaginationControls(containerId, page, totalPages, totalItems, onP
 // =========================================================================
 window.addEventListener('online', () => {
   if (pendingCloudSync) syncToSupabase(false);
-  else updateSyncIndicator('Online • Supabase Cloud');
+  else updateSyncIndicator('Online');
 });
 
 window.addEventListener('offline', () => {
-  updateSyncIndicator('Offline • Mode Lokal');
+  updateSyncIndicator('Offline');
 });
 
 window.addEventListener('DOMContentLoaded', async () => {
