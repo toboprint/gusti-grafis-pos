@@ -267,7 +267,16 @@
           </button>
         </div>
 
-        <!-- 13. Pengaturan (Admin Only) -->
+        <!-- 13. Manajemen Akun & Hak Akses -->
+        <div onclick="switchTab('akun')" data-tab="akun" data-role-allow="Admin" class="nav-btn cursor-pointer w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold hover:bg-black/5 dark:hover:bg-white/5 transition">
+          <i class="fa-solid fa-users-gear w-5 text-center" style="color: var(--color-primary);"></i>
+          <span class="flex-1 truncate">Manajemen Akun</span>
+          <button type="button" onclick="event.stopPropagation(); manualRefreshAll('akun')" title="Refresh Manajemen Akun" class="p-1.5 rounded-lg hover:bg-black/10 text-xs opacity-75 hover:opacity-100">
+            <i class="fa-solid fa-rotate"></i>
+          </button>
+        </div>
+
+        <!-- 14. Pengaturan (Admin Only) -->
         <div onclick="switchTab('pengaturan')" data-tab="pengaturan" data-role-allow="Admin" class="nav-btn cursor-pointer w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold hover:bg-black/5 dark:hover:bg-white/5 transition">
           <i class="fa-solid fa-sliders w-5 text-center" style="color: var(--color-primary);"></i>
           <span class="flex-1 truncate">Pengaturan</span>
@@ -1860,7 +1869,87 @@
         </section>
 
         <!-- ============================================================== -->
-        <!-- 13. TAB PENGATURAN (ADMIN ONLY - IDENTITAS, TEMA, BAYAR, AKUN, DB) -->
+        <!-- 13. TAB MANAJEMEN AKUN & HAK AKSES                             -->
+        <!-- ============================================================== -->
+        <section id="tab-akun" class="tab-section hidden space-y-6">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 class="text-xl sm:text-2xl font-extrabold">Manajemen Akun &amp; Hak Akses</h3>
+              <p class="text-xs sm:text-sm opacity-75">Kelola akun pengguna, status aktif/nonaktif, reset password, serta atur tombol akses menu &amp; aksi per akun.</p>
+            </div>
+            <button type="button" onclick="manualRefreshAll('akun')" class="self-start px-3.5 py-2 rounded-xl glass-card border text-xs font-extrabold flex items-center gap-1.5">
+              <i class="fa-solid fa-rotate"></i> Refresh Data
+            </button>
+          </div>
+
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+            <div class="glass-card rounded-2xl p-4">
+              <div class="opacity-70 font-semibold">Total Akun</div>
+              <div id="acc-kpi-total" class="text-2xl font-black mt-1">0</div>
+            </div>
+            <div class="glass-card rounded-2xl p-4">
+              <div class="opacity-70 font-semibold">Akun Aktif</div>
+              <div id="acc-kpi-active" class="text-2xl font-black mt-1 text-emerald-600">0</div>
+            </div>
+            <div class="glass-card rounded-2xl p-4">
+              <div class="opacity-70 font-semibold">Superadmin &amp; Admin</div>
+              <div id="acc-kpi-admin" class="text-2xl font-black mt-1" style="color: var(--color-primary);">0</div>
+            </div>
+            <div class="glass-card rounded-2xl p-4">
+              <div class="opacity-70 font-semibold">Kasir</div>
+              <div id="acc-kpi-kasir" class="text-2xl font-black mt-1 text-amber-600">0</div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div class="glass-card rounded-2xl p-5 space-y-4 text-xs">
+              <h4 id="acc-form-title" class="font-extrabold text-base"><i class="fa-solid fa-user-plus mr-2" style="color: var(--color-primary);"></i>Tambah / Edit Akun</h4>
+              <form onsubmit="saveUserAccountForm(event, 'acc')" class="space-y-3">
+                <input type="hidden" id="acc-edit-id" />
+                <div>
+                  <label class="block font-bold mb-1">Nama Lengkap *</label>
+                  <input type="text" id="acc-fullname" required placeholder="Contoh: Budi Santoso" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
+                </div>
+                <div>
+                  <label class="block font-bold mb-1">Username *</label>
+                  <input type="text" id="acc-username" required placeholder="Contoh: kasir1" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
+                </div>
+                <div>
+                  <label class="block font-bold mb-1">Role *</label>
+                  <select id="acc-role" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);">
+                    <option value="Kasir">Kasir</option>
+                    <option value="Admin">Admin</option>
+                    <option value="Superadmin">Superadmin</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block font-bold mb-1">Password Baru / Reset</label>
+                  <div class="relative flex items-center">
+                    <input type="password" id="acc-password" placeholder="Minimal 6 karakter (kosongkan saat edit)" class="w-full px-3 py-2 pr-9 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
+                    <button type="button" id="toggle-acc-pass-btn" onclick="toggleTypedPasswordVisibility('acc-password', 'toggle-acc-pass-icon')" class="hidden absolute right-2.5 text-xs opacity-70">
+                      <i id="toggle-acc-pass-icon" class="fa-solid fa-eye"></i>
+                    </button>
+                  </div>
+                </div>
+                <div class="flex gap-2 pt-1">
+                  <button type="submit" class="flex-1 px-4 py-2.5 rounded-xl theme-primary-btn font-extrabold">Simpan Akun</button>
+                  <button type="button" onclick="resetUserAccountForm('acc')" class="px-3.5 py-2.5 rounded-xl border font-bold" style="border-color: var(--color-border);">Reset</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="lg:col-span-2 glass-card rounded-2xl p-5 space-y-4 text-xs">
+              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <h4 class="font-extrabold text-base"><i class="fa-solid fa-users-gear mr-2" style="color: var(--color-primary);"></i>Daftar Akun &amp; Tombol Akses</h4>
+                <input type="text" id="acc-search-input" oninput="renderAccountsPage()" placeholder="Cari nama, username, role..." class="px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none sm:w-64" style="border-color: var(--color-border);" />
+              </div>
+              <div id="accounts-users-list" class="space-y-2.5 max-h-[520px] overflow-y-auto pr-1"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============================================================== -->
+        <!-- 14. TAB PENGATURAN (ADMIN ONLY - IDENTITAS, TEMA, BAYAR, AKUN, DB) -->
         <!-- ============================================================== -->
         <section id="tab-pengaturan" class="tab-section hidden space-y-6">
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1977,10 +2066,15 @@
               <div id="settings-payment-methods-list" class="space-y-2 max-h-52 overflow-y-auto"></div>
             </div>
 
-            <!-- 13D. MANAJEMEN AKUN & PASSWORD HASHED -->
+            <!-- 13D. MANAJEMEN AKUN & HAK AKSES -->
             <div class="glass-card rounded-2xl p-5 space-y-4 text-xs">
-              <h4 class="font-extrabold text-base"><i class="fa-solid fa-user-shield mr-2" style="color: var(--color-primary);"></i>Manajemen Akun</h4>
-              <form onsubmit="saveUserAccountForm(event)" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <h4 class="font-extrabold text-base"><i class="fa-solid fa-user-shield mr-2" style="color: var(--color-primary);"></i>Manajemen Akun</h4>
+                <button type="button" onclick="switchTab('akun')" class="px-3 py-1.5 rounded-xl theme-accent-badge font-bold flex items-center gap-1.5">
+                  <i class="fa-solid fa-key"></i> Kelola &amp; Hak Akses
+                </button>
+              </div>
+              <form onsubmit="saveUserAccountForm(event, 'usr')" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <input type="hidden" id="usr-edit-id" />
                 <input type="text" id="usr-fullname" required placeholder="Nama Lengkap" class="px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
                 <input type="text" id="usr-username" required placeholder="Username" class="px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
@@ -1990,14 +2084,14 @@
                   <option value="Kasir">Kasir</option>
                 </select>
                 <div class="relative flex items-center">
-                  <input type="password" id="usr-password" required placeholder="Password Baru / Reset" class="w-full px-3 py-2 pr-9 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
+                  <input type="password" id="usr-password" placeholder="Password Baru / Reset" class="w-full px-3 py-2 pr-9 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
                   <button type="button" id="toggle-usr-pass-btn" onclick="toggleTypedPasswordVisibility('usr-password', 'toggle-usr-pass-icon')" class="hidden absolute right-2.5 text-xs opacity-70">
                     <i id="toggle-usr-pass-icon" class="fa-solid fa-eye"></i>
                   </button>
                 </div>
                 <div class="sm:col-span-2 flex gap-2">
                   <button type="submit" class="px-4 py-2 rounded-xl theme-primary-btn font-extrabold">Simpan Akun</button>
-                  <button type="button" onclick="resetUserAccountForm()" class="px-3 py-2 rounded-xl border font-bold" style="border-color: var(--color-border);">Reset</button>
+                  <button type="button" onclick="resetUserAccountForm('usr')" class="px-3 py-2 rounded-xl border font-bold" style="border-color: var(--color-border);">Reset</button>
                 </div>
               </form>
               <div id="settings-users-list" class="space-y-2 max-h-52 overflow-y-auto"></div>
@@ -2226,6 +2320,45 @@
       </div>
       <div id="prod-detail-content" class="space-y-3 text-xs"></div>
       <button type="button" onclick="printBarcodeModal()" class="w-full py-2.5 rounded-xl theme-primary-btn text-xs font-extrabold"><i class="fa-solid fa-print mr-1"></i> Cetak Barcode</button>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL PENGATURAN HAK AKSES AKUN (TOMBOL AKSES)                        -->
+  <!-- ===================================================================== -->
+  <div id="access-control-modal" class="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs hidden items-center justify-center p-4 overflow-y-auto">
+    <div class="glass-card rounded-3xl max-w-2xl w-full p-5 sm:p-6 space-y-4 my-auto text-xs">
+      <div class="flex items-center justify-between border-b pb-3" style="border-color: var(--color-border);">
+        <div>
+          <h4 id="acl-user-title" class="font-black text-base">Pengaturan Hak Akses</h4>
+          <p id="acl-user-subtitle" class="text-[11px] opacity-75">Klik tombol di bawah untuk mengaktifkan atau menonaktifkan akses menu dan fitur.</p>
+        </div>
+        <button type="button" onclick="closeModal('access-control-modal')" class="p-1.5 rounded-xl hover:bg-black/10"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+
+      <input type="hidden" id="acl-user-id" />
+
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="font-bold opacity-75">Preset Cepat:</span>
+        <button type="button" onclick="applyAccessPreset('all')" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold">Pilih Semua</button>
+        <button type="button" onclick="applyAccessPreset('admin')" class="px-3 py-1.5 rounded-xl theme-primary-btn font-bold">Default Admin</button>
+        <button type="button" onclick="applyAccessPreset('kasir')" class="px-3 py-1.5 rounded-xl bg-amber-500 text-slate-950 font-bold">Default Kasir</button>
+      </div>
+
+      <div class="space-y-2">
+        <div class="font-extrabold">Tombol Akses Menu</div>
+        <div id="acl-tabs-grid" class="grid grid-cols-2 sm:grid-cols-3 gap-2"></div>
+      </div>
+
+      <div class="space-y-2 pt-2 border-t" style="border-color: var(--color-border);">
+        <div class="font-extrabold">Tombol Akses Aksi Khusus</div>
+        <div id="acl-actions-grid" class="grid grid-cols-1 sm:grid-cols-3 gap-2"></div>
+      </div>
+
+      <div class="flex justify-end gap-2 pt-3 border-t" style="border-color: var(--color-border);">
+        <button type="button" onclick="closeModal('access-control-modal')" class="px-4 py-2 rounded-xl border font-bold" style="border-color: var(--color-border);">Batal</button>
+        <button type="button" id="acl-save-btn" onclick="saveAccessControlModal()" class="px-5 py-2 rounded-xl theme-primary-btn font-extrabold"><i class="fa-solid fa-check mr-1"></i> Simpan Hak Akses</button>
+      </div>
     </div>
   </div>
 

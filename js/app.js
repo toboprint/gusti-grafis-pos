@@ -218,8 +218,43 @@ function logActivity(action, detail) {
 }
 
 // =========================================================================
-// ROLE-BASED ACCESS CONTROL (ADMIN VS KASIR)
+// ROLE-BASED ACCESS CONTROL & HAK AKSES PER AKUN
 // =========================================================================
+const ALL_APP_TABS = [
+  { key: 'dashboard', label: 'Dashboard', icon: 'fa-gauge-high' },
+  { key: 'penjualan', label: 'Kasir / Penjualan', icon: 'fa-cash-register' },
+  { key: 'pesanan', label: 'Pesanan & Tagihan', icon: 'fa-receipt' },
+  { key: 'penjualan_lap', label: 'Laporan Penjualan', icon: 'fa-chart-line' },
+  { key: 'produk', label: 'Produk & Barcode', icon: 'fa-boxes-stacked' },
+  { key: 'customer', label: 'Customer / Pembeli', icon: 'fa-users' },
+  { key: 'kulakan', label: 'Kulakan / Pembelian', icon: 'fa-truck-ramp-box' },
+  { key: 'supplier', label: 'Supplier', icon: 'fa-building-user' },
+  { key: 'promo', label: 'Promo & Diskon', icon: 'fa-ticket' },
+  { key: 'laporan', label: 'Laporan Keuangan', icon: 'fa-file-invoice-dollar' },
+  { key: 'data', label: 'Data & Kalkulator Cetak', icon: 'fa-calculator' },
+  { key: 'ai', label: 'Asisten AI', icon: 'fa-wand-magic-sparkles' },
+  { key: 'akun', label: 'Manajemen Akun', icon: 'fa-users-gear' },
+  { key: 'pengaturan', label: 'Pengaturan', icon: 'fa-sliders' }
+];
+
+const ALL_ACTION_PERMS = [
+  { key: 'cancelOrder', label: 'Batalkan Pesanan & Reversal Stok', icon: 'fa-ban' },
+  { key: 'deleteData', label: 'Hapus Data (Pelanggan, Produk, Keuangan)', icon: 'fa-trash' },
+  { key: 'editPaymentDown', label: 'Ubah / Kurangi Pembayaran Tersimpan', icon: 'fa-money-bill-transfer' }
+];
+
+const KASIR_ALLOWED_TABS = ['dashboard', 'penjualan', 'pesanan', 'customer'];
+
+function getDefaultAllowedTabs(role) {
+  if (role === 'Superadmin' || role === 'Admin') return ALL_APP_TABS.map(t => t.key);
+  return [...KASIR_ALLOWED_TABS];
+}
+
+function getDefaultActionPerms(role) {
+  const full = role === 'Superadmin' || role === 'Admin';
+  return { cancelOrder: full, deleteData: full, editPaymentDown: full };
+}
+
 function getCurrentUser() {
   return db.users.find(u => u.id === db.loggedInUserId) || null;
 }
@@ -229,13 +264,31 @@ function isAdminUser() {
   return Boolean(u && (u.role === 'Admin' || u.role === 'Superadmin'));
 }
 
-const KASIR_ALLOWED_TABS = ['dashboard', 'penjualan', 'pesanan', 'customer'];
+function getUserAllowedTabs(user = getCurrentUser()) {
+  if (!user) return [];
+  if (user.role === 'Superadmin') return ALL_APP_TABS.map(t => t.key);
+  if (Array.isArray(user.allowedTabs)) return user.allowedTabs;
+  return getDefaultAllowedTabs(user.role);
+}
+
+function hasActionPermission(permKey, user = getCurrentUser()) {
+  if (!user) return false;
+  if (user.role === 'Superadmin') return true;
+  if (user.actionPerms && typeof user.actionPerms[permKey] === 'boolean') {
+    return user.actionPerms[permKey];
+  }
+  return Boolean(getDefaultActionPerms(user.role)[permKey]);
+}
 
 function canAccessTab(tabName) {
   const u = getCurrentUser();
   if (!u) return false;
-  if (u.role === 'Admin' || u.role === 'Superadmin') return true;
-  return KASIR_ALLOWED_TABS.includes(tabName);
+  if (u.role === 'Superadmin') return true;
+  return getUserAllowedTabs(u).includes(tabName);
+}
+
+function canManageAccounts() {
+  return canAccessTab('akun') || canAccessTab('pengaturan') || isAdminUser();
 }
 
 function enforceRbacMenuVisibility() {
@@ -748,6 +801,7 @@ function manualRefreshAll(activeTabName = null, silent = false) {
   else if (current === 'laporan') renderReportsView();
   else if (current === 'data') renderDataToolsView();
   else if (current === 'ai') renderAiTopicsView();
+  else if (current === 'akun') renderAccountsPage();
   else if (current === 'pengaturan') renderSettingsPage();
 
   if (!silent) {
@@ -766,8 +820,8 @@ function startAutoRefreshSystem() {
     else if (active === 'pesanan') {
       renderOrdersTable();
       renderOrderedItemsHistoryTable();
-    } else if (active === 'penjualan_lap' && isAdminUser()) renderSalesReportTable();
-    else if (active === 'laporan' && isAdminUser()) renderReportsView();
+    } else if (active === 'penjualan_lap' && canAccessTab('penjualan_lap')) renderSalesReportTable();
+    else if (active === 'laporan' && canAccessTab('laporan')) renderReportsView();
   }, 25000);
 }
 
@@ -1478,8 +1532,7 @@ function submitPosOrder() {
 function renderOrdersTable() {
   const q = (document.getElementById('order-search-input')?.value || '').trim().toLowerCase();
   const statusFilter = document.getElementById('order-status-filter')?.value || 'ALL';
-  const user = getCurrentUser();
-  const isKasir = user && user.role === 'Kasir';
+  const canCancelOrder = hasActionPermission('cancelOrder');
 
   const filtered = db.orders.filter(o => {
     const matchQ = !q ||
@@ -1537,7 +1590,7 @@ function renderOrdersTable() {
             <div class="inline-flex items-center gap-1">
               <button type="button" onclick="openReceiptModal('${o.id}')" title="Cetak Nota" class="p-1.5 rounded-lg theme-primary-btn"><i class="fa-solid fa-receipt"></i></button>
               <button type="button" onclick="openEditOrderModal('${o.id}')" title="Edit Pesanan" class="p-1.5 rounded-lg border" style="border-color: var(--color-border);"><i class="fa-solid fa-pen"></i></button>
-              ${!isCancelled && !isKasir ? `<button type="button" onclick="cancelOrderWithReversal('${o.id}')" title="Batalkan & Reversal Stok" class="p-1.5 rounded-lg bg-rose-600/15 text-rose-600 hover:bg-rose-600/25"><i class="fa-solid fa-ban"></i></button>` : ''}
+              ${!isCancelled && canCancelOrder ? `<button type="button" onclick="cancelOrderWithReversal('${o.id}')" title="Batalkan & Reversal Stok" class="p-1.5 rounded-lg bg-rose-600/15 text-rose-600 hover:bg-rose-600/25"><i class="fa-solid fa-ban"></i></button>` : ''}
             </div>
           </td>
         </tr>
@@ -1579,7 +1632,7 @@ function saveEditedOrder(e) {
   const ord = db.orders.find(o => o.id === id);
   if (!ord) return;
   const user = getCurrentUser();
-  const isKasir = user && user.role === 'Kasir';
+  const canEditPayDown = hasActionPermission('editPaymentDown');
 
   ord.customerName = document.getElementById('edit-ord-customer').value.trim();
   ord.customerWa = document.getElementById('edit-ord-wa').value.trim();
@@ -1589,9 +1642,8 @@ function saveEditedOrder(e) {
   const newTotal = Math.max(0, Number(document.getElementById('edit-ord-total').value) || 0);
   const newPaid = Math.max(0, Number(document.getElementById('edit-ord-paid').value) || 0);
 
-  // Kasir tidak boleh menurunkan pembayaran yang sudah tersimpan
-  if (isKasir && newPaid < Number(ord.paid || 0)) {
-    showPopup('Ditolak (RBAC)', 'Kasir tidak diizinkan mengubah/menurunkan nominal pembayaran tersimpan.', 'error');
+  if (!canEditPayDown && newPaid < Number(ord.paid || 0)) {
+    showPopup('Akses Dibatasi', 'Akun ini tidak memiliki izin mengurangi nominal pembayaran tersimpan.', 'error');
     return;
   }
 
@@ -1610,8 +1662,8 @@ function saveEditedOrder(e) {
 }
 
 function cancelOrderWithReversal(orderId) {
-  if (!isAdminUser()) {
-    showPopup('Akses Ditolak', 'Hanya Admin yang dapat membatalkan pesanan & reversal stok.', 'error');
+  if (!hasActionPermission('cancelOrder')) {
+    showPopup('Akses Ditolak', 'Akun Anda tidak memiliki akses untuk membatalkan pesanan & reversal stok.', 'error');
     return;
   }
   const ord = db.orders.find(o => o.id === orderId);
@@ -2144,7 +2196,7 @@ function resetSalesReportFilters() {
 }
 
 function renderSalesReportTable() {
-  if (!isAdminUser()) return;
+  if (!canAccessTab('penjualan_lap')) return;
   const filtered = getFilteredSalesReportOrders();
 
   const totalOmzet = filtered.reduce((s, o) => s + Number(o.total || 0), 0);
@@ -2214,7 +2266,7 @@ function printSalesReportPdf() {
 // 5. PRODUK & BARCODE (ADMIN ONLY + UPLOAD FOTO + PERGERAKAN STOK)
 // =========================================================================
 function toggleProductForm(show = null) {
-  if (!isAdminUser()) return;
+  if (!canAccessTab('produk')) return;
   const card = document.getElementById('product-form-card');
   const willShow = show === null ? card.classList.contains('hidden') : show;
   if (willShow) {
@@ -2296,8 +2348,8 @@ function resetProductForm() {
 
 function saveProductForm(e) {
   e.preventDefault();
-  if (!isAdminUser()) {
-    showPopup('Akses Ditolak', 'Hanya Admin yang dapat mengelola produk.', 'error');
+  if (!canAccessTab('produk')) {
+    showPopup('Akses Ditolak', 'Akun Anda tidak memiliki akses untuk mengelola produk.', 'error');
     return;
   }
   const editId = document.getElementById('prod-edit-id').value;
@@ -2382,7 +2434,7 @@ function saveProductForm(e) {
 }
 
 function editProduct(id) {
-  if (!isAdminUser()) return;
+  if (!canAccessTab('produk')) return;
   const p = db.products.find(x => x.id === id);
   if (!p) return;
   toggleProductForm(true);
@@ -2412,7 +2464,10 @@ function editProduct(id) {
 }
 
 function deleteProduct(id) {
-  if (!isAdminUser()) return;
+  if (!canAccessTab('produk') || !hasActionPermission('deleteData')) {
+    showPopup('Akses Ditolak', 'Akun Anda tidak memiliki akses untuk menghapus produk.', 'error');
+    return;
+  }
   const p = db.products.find(x => x.id === id);
   if (!p) return;
   db.products = db.products.filter(x => x.id !== id);
@@ -2632,8 +2687,8 @@ function editCustomer(id) {
 }
 
 function deleteCustomer(id) {
-  if (!isAdminUser()) {
-    showPopup('Akses Ditolak', 'Hanya Admin yang dapat menghapus data pelanggan.', 'error');
+  if (!hasActionPermission('deleteData')) {
+    showPopup('Akses Ditolak', 'Akun Anda tidak memiliki akses untuk menghapus data pelanggan.', 'error');
     return;
   }
   const c = db.customers.find(x => x.id === id);
@@ -2689,7 +2744,7 @@ function renderCustomerSubViews() {
               <div class="inline-flex items-center gap-1">
                 <button type="button" onclick="openCombinedInvoiceModal('${c.name.replace(/'/g, "\\'")}')" title="Invoice Gabungan" class="p-1.5 rounded-lg theme-accent-badge"><i class="fa-solid fa-file-invoice"></i></button>
                 <button type="button" onclick="editCustomer('${c.id}')" title="Edit" class="p-1.5 rounded-lg theme-primary-btn"><i class="fa-solid fa-pen"></i></button>
-                ${isAdminUser() ? `<button type="button" onclick="deleteCustomer('${c.id}')" title="Hapus" class="p-1.5 rounded-lg bg-rose-600/15 text-rose-600"><i class="fa-solid fa-trash"></i></button>` : ''}
+                ${hasActionPermission('deleteData') ? `<button type="button" onclick="deleteCustomer('${c.id}')" title="Hapus" class="p-1.5 rounded-lg bg-rose-600/15 text-rose-600"><i class="fa-solid fa-trash"></i></button>` : ''}
               </div>
             </td>
           </tr>
@@ -2730,7 +2785,7 @@ function renderCustomerSubViews() {
 // 7 & 8. KULAKAN / PEMBELIAN & SUPPLIER (ADMIN ONLY - SELISIH & REVERSAL)
 // =========================================================================
 function renderKulakanView() {
-  if (!isAdminUser()) return;
+  if (!canAccessTab('kulakan')) return;
   const pSel = document.getElementById('kulakan-product-select');
   const sSel = document.getElementById('kulakan-supplier-select');
   pSel.innerHTML = `<option value="MANUAL">-- Input Produk Manual --</option>` + db.products.map(p => `<option value="${p.id}">${p.name} (Stok: ${p.stock} ${p.unit})</option>`).join('');
@@ -2779,7 +2834,7 @@ function onKulakanProductChange() {
 
 function saveKulakanForm(e) {
   e.preventDefault();
-  if (!isAdminUser()) return;
+  if (!canAccessTab('kulakan')) return;
   const editId = document.getElementById('kulakan-edit-id').value;
   const prodSelVal = document.getElementById('kulakan-product-select').value;
   const manualName = document.getElementById('kulakan-manual-name').value.trim();
@@ -2891,7 +2946,7 @@ function editKulakan(id) {
 }
 
 function cancelKulakanReversal(id) {
-  if (!isAdminUser()) return;
+  if (!canAccessTab('kulakan')) return;
   const k = db.kulakan.find(x => x.id === id);
   if (!k || k.status === 'Dibatalkan') return;
   k.status = 'Dibatalkan';
@@ -2932,7 +2987,7 @@ function resetKulakanForm() {
 
 function saveSupplierForm(e) {
   e.preventDefault();
-  if (!isAdminUser()) return;
+  if (!canAccessTab('supplier')) return;
   const id = document.getElementById('sup-edit-id').value;
   const name = document.getElementById('sup-name').value.trim();
   const wa = document.getElementById('sup-wa').value.trim();
@@ -2963,7 +3018,10 @@ function editSupplier(id) {
 }
 
 function deleteSupplier(id) {
-  if (!isAdminUser()) return;
+  if (!canAccessTab('supplier') || !hasActionPermission('deleteData')) {
+    showPopup('Akses Ditolak', 'Akun Anda tidak memiliki akses menghapus supplier.', 'error');
+    return;
+  }
   db.suppliers = db.suppliers.filter(x => x.id !== id);
   saveDatabase();
   renderSuppliersTable();
@@ -2978,7 +3036,7 @@ function resetSupplierForm() {
 }
 
 function renderSuppliersTable() {
-  if (!isAdminUser()) return;
+  if (!canAccessTab('supplier')) return;
   const q = (document.getElementById('sup-search-input')?.value || '').trim().toLowerCase();
   const filtered = db.suppliers.filter(s => !q || s.name.toLowerCase().includes(q) || String(s.note || '').toLowerCase().includes(q));
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
@@ -3012,7 +3070,7 @@ function renderSuppliersTable() {
 // =========================================================================
 function savePromoForm(e) {
   e.preventDefault();
-  if (!isAdminUser()) return;
+  if (!canAccessTab('promo')) return;
   const id = document.getElementById('promo-edit-id').value;
   const name = document.getElementById('promo-name').value.trim();
   const type = document.getElementById('promo-type').value;
@@ -3046,14 +3104,14 @@ function editPromo(id) {
 }
 
 function deletePromo(id) {
-  if (!isAdminUser()) return;
+  if (!canAccessTab('promo') || !hasActionPermission('deleteData')) return;
   db.promos = db.promos.filter(x => x.id !== id);
   saveDatabase();
   renderPromoTable();
 }
 
 function renderPromoTable() {
-  if (!isAdminUser()) return;
+  if (!canAccessTab('promo')) return;
   const tbody = document.getElementById('promo-table-body');
   if (db.promos.length === 0) {
     tbody.innerHTML = `<tr><td colspan="4" class="p-6 text-center opacity-60">Belum ada promo dibuat.</td></tr>`;
@@ -3111,7 +3169,7 @@ function resetFinanceDateFilter() {
 
 function saveExpenseForm(e) {
   e.preventDefault();
-  if (!isAdminUser()) return;
+  if (!canAccessTab('laporan')) return;
   const editId = document.getElementById('exp-edit-id').value;
   const type = document.getElementById('exp-type').value;
   const flow = syncExpenseFlowByType();
@@ -3164,7 +3222,7 @@ function editFinanceRow(id) {
 }
 
 function deleteFinanceRow(id) {
-  if (!isAdminUser()) return;
+  if (!canAccessTab('laporan') || !hasActionPermission('deleteData')) return;
   db.finance = db.finance.filter(x => x.id !== id);
   saveDatabase();
   renderReportsView();
@@ -3179,7 +3237,7 @@ function resetExpenseForm() {
 }
 
 function renderReportsView() {
-  if (!isAdminUser()) return;
+  if (!canAccessTab('laporan')) return;
   if (!document.getElementById('exp-date').value) document.getElementById('exp-date').value = todayIsoDate();
 
   const dStart = document.getElementById('fin-date-start')?.value || '';
@@ -3269,7 +3327,7 @@ function switchCalcSubtab(sub) {
 }
 
 function renderDataToolsView() {
-  if (!isAdminUser()) return;
+  if (!canAccessTab('data')) return;
   renderNcrMaterialsConfigurator();
   renderNcrPlySelectors();
   calculateNotaPrint();
@@ -3631,7 +3689,7 @@ function renderCalcHistory() {
 // =========================================================================
 function saveAiTopicForm(e) {
   e.preventDefault();
-  if (!isAdminUser()) return;
+  if (!canAccessTab('ai')) return;
   const id = document.getElementById('ai-topic-edit-id').value;
   const title = document.getElementById('ai-topic-title').value.trim();
   const order = Math.max(1, Number(document.getElementById('ai-topic-order').value) || 1);
@@ -3666,7 +3724,7 @@ function editAiTopic(id) {
 }
 
 function deleteAiTopic(id) {
-  if (!isAdminUser()) return;
+  if (!canAccessTab('ai') || !hasActionPermission('deleteData')) return;
   db.aiTopics = db.aiTopics.filter(x => x.id !== id);
   saveDatabase();
   renderAiTopicsView();
@@ -3690,7 +3748,7 @@ function copyAiPrompt(promptText) {
 }
 
 function renderAiTopicsView() {
-  if (!isAdminUser()) return;
+  if (!canAccessTab('ai')) return;
   const box = document.getElementById('ai-topics-list');
   const sorted = [...db.aiTopics].sort((a, b) => Number(a.order || 99) - Number(b.order || 99));
   box.innerHTML = sorted.length === 0
@@ -3712,10 +3770,185 @@ function renderAiTopicsView() {
 }
 
 // =========================================================================
-// 13. PENGATURAN (ADMIN ONLY - IDENTITAS, TEMA, METODE BAYAR, AKUN, DB)
+// 13 & 14. MANAJEMEN AKUN, HAK AKSES (TOMBOL AKSES) & PENGATURAN
 // =========================================================================
+let aclDraftState = { userId: null, tabs: [], actions: {} };
+
+function renderUserRowHtml(u, prefix = 'acc') {
+  const isSelf = u.id === db.loggedInUserId;
+  const isRootSuperadmin = u.id === 'usr-superadmin';
+  const isActive = u.active !== false;
+  const allowedCount = getUserAllowedTabs(u).length;
+  const accessBadge = u.role === 'Superadmin'
+    ? 'Akses Penuh'
+    : `${allowedCount}/${ALL_APP_TABS.length} Menu`;
+
+  return `
+    <div class="p-3 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${isActive ? '' : 'opacity-65'}" style="border-color: var(--color-border);">
+      <div class="min-w-0">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="font-extrabold">${u.fullname}</span>
+          <span class="text-[10px] font-mono opacity-70">@${u.username}</span>
+          ${isSelf ? `<span class="px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-700 dark:text-sky-300 text-[10px] font-bold">Sedang Login</span>` : ''}
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5 mt-1 text-[10px] font-bold">
+          <span class="px-2 py-0.5 rounded-full theme-accent-badge">${u.role}</span>
+          <span class="px-2 py-0.5 rounded-full ${isActive ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'}">${isActive ? 'Aktif' : 'Nonaktif'}</span>
+          <span class="px-2 py-0.5 rounded-full bg-black/5 dark:bg-white/10 opacity-80">${accessBadge}</span>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+        <button type="button" onclick="openAccessControlModal('${u.id}')" title="Atur Tombol Akses Menu & Fitur" class="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold flex items-center gap-1">
+          <i class="fa-solid fa-shield-halved"></i> Hak Akses
+        </button>
+        ${!isSelf && !isRootSuperadmin ? `
+          <button type="button" onclick="toggleUserActive('${u.id}')" title="${isActive ? 'Nonaktifkan Akun' : 'Aktifkan Akun'}" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold ${isActive ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300' : 'bg-emerald-600 text-white'}">
+            ${isActive ? 'Nonaktifkan' : 'Aktifkan'}
+          </button>
+        ` : ''}
+        <button type="button" onclick="prepareEditUserAccount('${u.id}', '${prefix}')" title="Edit Akun / Reset Password" class="p-1.5 rounded-lg theme-primary-btn"><i class="fa-solid fa-key"></i></button>
+        ${!isSelf && !isRootSuperadmin ? `<button type="button" onclick="deleteUserAccount('${u.id}')" title="Hapus Akun" class="p-1.5 rounded-lg bg-rose-600/15 text-rose-600"><i class="fa-solid fa-trash"></i></button>` : ''}
+      </div>
+    </div>
+  `;
+}
+
+function renderAccountsPage() {
+  if (!canManageAccounts()) return;
+  const users = db.users || [];
+  const totalEl = document.getElementById('acc-kpi-total');
+  const activeEl = document.getElementById('acc-kpi-active');
+  const adminEl = document.getElementById('acc-kpi-admin');
+  const kasirEl = document.getElementById('acc-kpi-kasir');
+  if (totalEl) totalEl.textContent = users.length;
+  if (activeEl) activeEl.textContent = users.filter(u => u.active !== false).length;
+  if (adminEl) adminEl.textContent = users.filter(u => u.role === 'Superadmin' || u.role === 'Admin').length;
+  if (kasirEl) kasirEl.textContent = users.filter(u => u.role === 'Kasir').length;
+
+  const listEl = document.getElementById('accounts-users-list');
+  if (!listEl) return;
+  const q = (document.getElementById('acc-search-input')?.value || '').trim().toLowerCase();
+  const filtered = users.filter(u =>
+    !q ||
+    String(u.fullname || '').toLowerCase().includes(q) ||
+    String(u.username || '').toLowerCase().includes(q) ||
+    String(u.role || '').toLowerCase().includes(q)
+  );
+  listEl.innerHTML = filtered.length === 0
+    ? `<p class="opacity-60 p-4 text-center">Tidak ada akun yang sesuai pencarian.</p>`
+    : filtered.map(u => renderUserRowHtml(u, 'acc')).join('');
+}
+
+function openAccessControlModal(userId) {
+  if (!canManageAccounts()) return;
+  const u = db.users.find(x => x.id === userId);
+  if (!u) return;
+
+  aclDraftState = {
+    userId: u.id,
+    tabs: [...getUserAllowedTabs(u)],
+    actions: {
+      cancelOrder: hasActionPermission('cancelOrder', u),
+      deleteData: hasActionPermission('deleteData', u),
+      editPaymentDown: hasActionPermission('editPaymentDown', u)
+    }
+  };
+
+  document.getElementById('acl-user-id').value = u.id;
+  document.getElementById('acl-user-title').textContent = `Hak Akses: ${u.fullname} (@${u.username})`;
+  document.getElementById('acl-user-subtitle').textContent = u.role === 'Superadmin'
+    ? 'Akun Superadmin selalu memiliki akses penuh ke seluruh menu dan aksi.'
+    : `Role: ${u.role} • Klik tombol di bawah untuk mengatur akses menu dan aksi.`;
+
+  const saveBtn = document.getElementById('acl-save-btn');
+  if (saveBtn) saveBtn.disabled = u.role === 'Superadmin';
+
+  renderAccessControlGrid();
+  openModal('access-control-modal');
+}
+
+function renderAccessControlGrid() {
+  const u = db.users.find(x => x.id === aclDraftState.userId);
+  const lockedFull = u?.role === 'Superadmin';
+
+  const tabsGrid = document.getElementById('acl-tabs-grid');
+  if (tabsGrid) {
+    tabsGrid.innerHTML = ALL_APP_TABS.map(t => {
+      const enabled = lockedFull || aclDraftState.tabs.includes(t.key);
+      return `
+        <button type="button" ${lockedFull ? 'disabled' : ''} onclick="toggleAclTab('${t.key}')" class="p-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition ${enabled ? 'bg-emerald-600 text-white border-emerald-500 shadow-xs' : 'bg-white/60 dark:bg-slate-900/60 opacity-70 hover:opacity-100'}" style="${enabled ? '' : 'border-color: var(--color-border);'}">
+          <span class="flex items-center gap-2 font-bold truncate"><i class="fa-solid ${t.icon} w-4 text-center"></i><span class="truncate">${t.label}</span></span>
+          <i class="fa-solid ${enabled ? 'fa-circle-check' : 'fa-lock'} text-xs shrink-0"></i>
+        </button>
+      `;
+    }).join('');
+  }
+
+  const actionsGrid = document.getElementById('acl-actions-grid');
+  if (actionsGrid) {
+    actionsGrid.innerHTML = ALL_ACTION_PERMS.map(a => {
+      const enabled = lockedFull || Boolean(aclDraftState.actions[a.key]);
+      return `
+        <button type="button" ${lockedFull ? 'disabled' : ''} onclick="toggleAclAction('${a.key}')" class="p-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition ${enabled ? 'bg-emerald-600 text-white border-emerald-500 shadow-xs' : 'bg-white/60 dark:bg-slate-900/60 opacity-70 hover:opacity-100'}" style="${enabled ? '' : 'border-color: var(--color-border);'}">
+          <span class="flex items-center gap-2 font-bold"><i class="fa-solid ${a.icon} w-4 text-center"></i><span>${a.label}</span></span>
+          <i class="fa-solid ${enabled ? 'fa-toggle-on' : 'fa-toggle-off'} text-sm shrink-0"></i>
+        </button>
+      `;
+    }).join('');
+  }
+}
+
+function toggleAclTab(tabKey) {
+  const u = db.users.find(x => x.id === aclDraftState.userId);
+  if (!u || u.role === 'Superadmin') return;
+  if (aclDraftState.tabs.includes(tabKey)) {
+    aclDraftState.tabs = aclDraftState.tabs.filter(k => k !== tabKey);
+  } else {
+    aclDraftState.tabs.push(tabKey);
+  }
+  renderAccessControlGrid();
+}
+
+function toggleAclAction(actionKey) {
+  const u = db.users.find(x => x.id === aclDraftState.userId);
+  if (!u || u.role === 'Superadmin') return;
+  aclDraftState.actions[actionKey] = !aclDraftState.actions[actionKey];
+  renderAccessControlGrid();
+}
+
+function applyAccessPreset(preset) {
+  const u = db.users.find(x => x.id === aclDraftState.userId);
+  if (!u || u.role === 'Superadmin') return;
+  if (preset === 'all' || preset === 'admin') {
+    aclDraftState.tabs = getDefaultAllowedTabs('Admin');
+    aclDraftState.actions = getDefaultActionPerms('Admin');
+  } else {
+    aclDraftState.tabs = getDefaultAllowedTabs('Kasir');
+    aclDraftState.actions = getDefaultActionPerms('Kasir');
+  }
+  renderAccessControlGrid();
+}
+
+function saveAccessControlModal() {
+  if (!canManageAccounts()) return;
+  const u = db.users.find(x => x.id === aclDraftState.userId);
+  if (!u || u.role === 'Superadmin') return closeModal('access-control-modal');
+
+  u.allowedTabs = [...new Set(aclDraftState.tabs)];
+  if (u.allowedTabs.length === 0) u.allowedTabs = ['dashboard'];
+  u.actionPerms = { ...aclDraftState.actions };
+
+  logActivity('Hak Akses', `Hak akses ${u.fullname} (@${u.username}) diperbarui (${u.allowedTabs.length} menu)`);
+  saveDatabase();
+  enforceRbacMenuVisibility();
+  renderAccountsPage();
+  renderSettingsPage();
+  closeModal('access-control-modal');
+  showPopup('Hak Akses Disimpan', `Akses untuk ${u.fullname} berhasil diperbarui.`, 'success');
+}
+
 function renderSettingsPage() {
-  if (!isAdminUser()) return;
+  if (!canAccessTab('pengaturan')) return;
   document.getElementById('set-store-name').value = db.store.name;
   document.getElementById('set-store-wa').value = db.store.wa;
   document.getElementById('set-store-address').value = db.store.address;
@@ -3746,18 +3979,9 @@ function renderSettingsPage() {
 
   // Manajemen Akun (Password tidak pernah ditampilkan)
   const usrList = document.getElementById('settings-users-list');
-  usrList.innerHTML = db.users.map(u => `
-    <div class="p-2.5 rounded-xl border flex items-center justify-between gap-2" style="border-color: var(--color-border);">
-      <div>
-        <div class="font-extrabold">${u.fullname} <span class="text-[10px] font-mono opacity-70">(@${u.username})</span></div>
-        <div class="text-[10px] font-bold" style="color: var(--color-primary);">Role: ${u.role} • ${u.active !== false ? 'Aktif' : 'Nonaktif'}</div>
-      </div>
-      <div class="flex items-center gap-1">
-        <button type="button" onclick="prepareEditUserAccount('${u.id}')" title="Edit / Reset Password" class="p-1.5 rounded-lg theme-primary-btn"><i class="fa-solid fa-key"></i></button>
-        ${u.id !== db.loggedInUserId ? `<button type="button" onclick="deleteUserAccount('${u.id}')" title="Hapus Akun" class="p-1.5 rounded-lg bg-rose-600/15 text-rose-600"><i class="fa-solid fa-trash"></i></button>` : ''}
-      </div>
-    </div>
-  `).join('');
+  if (usrList) {
+    usrList.innerHTML = db.users.map(u => renderUserRowHtml(u, 'usr')).join('');
+  }
 
   // Activity Log
   const logBox = document.getElementById('activity-log-list');
@@ -3798,7 +4022,7 @@ function removeStoreLogo() {
 
 function saveStoreProfile(e) {
   e.preventDefault();
-  if (!isAdminUser()) return;
+  if (!canAccessTab('pengaturan')) return;
   db.store.name = document.getElementById('set-store-name').value.trim();
   db.store.wa = document.getElementById('set-store-wa').value.trim();
   db.store.address = document.getElementById('set-store-address').value.trim();
@@ -3812,7 +4036,7 @@ function saveStoreProfile(e) {
 
 function savePaymentMethodForm(e) {
   e.preventDefault();
-  if (!isAdminUser()) return;
+  if (!canAccessTab('pengaturan')) return;
   const name = document.getElementById('pm-name').value.trim();
   const type = document.getElementById('pm-type').value;
   db.paymentMethods.push({ id: 'pm-' + Date.now(), name, type, active: true });
@@ -3829,26 +4053,30 @@ function togglePaymentMethodActive(id) {
 }
 
 function deletePaymentMethod(id) {
-  if (!isAdminUser()) return;
+  if (!canAccessTab('pengaturan') || !hasActionPermission('deleteData')) return;
   db.paymentMethods = db.paymentMethods.filter(x => x.id !== id);
   saveDatabase();
   renderSettingsPage();
 }
 
-async function saveUserAccountForm(e) {
+async function saveUserAccountForm(e, prefix = 'usr') {
   e.preventDefault();
-  if (!isAdminUser()) return;
-  const editId = document.getElementById('usr-edit-id').value;
-  const fullname = document.getElementById('usr-fullname').value.trim();
-  const username = document.getElementById('usr-username').value.trim().toLowerCase();
-  const role = document.getElementById('usr-role').value;
-  const pass = document.getElementById('usr-password').value;
+  if (!canManageAccounts()) return;
+  const editId = document.getElementById(`${prefix}-edit-id`).value;
+  const fullname = document.getElementById(`${prefix}-fullname`).value.trim();
+  const username = document.getElementById(`${prefix}-username`).value.trim().toLowerCase();
+  const role = document.getElementById(`${prefix}-role`).value;
+  const pass = document.getElementById(`${prefix}-password`).value;
 
-  if (pass.length < 6) {
+  if (!editId && pass.length < 6) {
     showPopup('Password Minimal 6 Karakter', 'Masukkan password minimal 6 karakter.', 'error');
     return;
   }
-  const passwordHash = await sha256Hex(pass);
+  if (editId && pass.length > 0 && pass.length < 6) {
+    showPopup('Password Minimal 6 Karakter', 'Jika mengubah password, gunakan minimal 6 karakter.', 'error');
+    return;
+  }
+  const passwordHash = pass.length >= 6 ? await sha256Hex(pass) : '';
 
   if (editId) {
     const u = db.users.find(x => x.id === editId);
@@ -3857,10 +4085,19 @@ async function saveUserAccountForm(e) {
         showPopup('Akses Ditolak', 'Hanya Superadmin yang dapat mengubah akun Superadmin.', 'error');
         return;
       }
+      if (db.users.some(x => x.id !== editId && (x.username || '').toLowerCase() === username)) {
+        showPopup('Username Duplikat', 'Username sudah digunakan akun lain.', 'error');
+        return;
+      }
+      const roleChanged = u.role !== role;
       u.fullname = fullname;
       u.username = username;
       u.role = role;
-      u.passwordHash = passwordHash;
+      if (passwordHash) u.passwordHash = passwordHash;
+      if (roleChanged) {
+        u.allowedTabs = getDefaultAllowedTabs(role);
+        u.actionPerms = getDefaultActionPerms(role);
+      }
       logActivity('Edit Akun', `Akun ${fullname} (${role}) diperbarui`);
     }
   } else {
@@ -3878,6 +4115,8 @@ async function saveUserAccountForm(e) {
       username,
       role,
       passwordHash,
+      allowedTabs: getDefaultAllowedTabs(role),
+      actionPerms: getDefaultActionPerms(role),
       active: true,
       createdAt: new Date().toISOString()
     });
@@ -3885,23 +4124,49 @@ async function saveUserAccountForm(e) {
   }
 
   saveDatabase();
-  resetUserAccountForm();
+  resetUserAccountForm(prefix);
+  renderAccountsPage();
   renderSettingsPage();
   showPopup('Akun Tersimpan', `Akun ${fullname} berhasil disimpan.`, 'success');
 }
 
-function prepareEditUserAccount(id) {
+function prepareEditUserAccount(id, prefix = 'acc') {
   const u = db.users.find(x => x.id === id);
   if (!u) return;
-  document.getElementById('usr-edit-id').value = u.id;
-  document.getElementById('usr-fullname').value = u.fullname;
-  document.getElementById('usr-username').value = u.username;
-  document.getElementById('usr-role').value = u.role;
-  document.getElementById('usr-password').value = '';
+  const targets = prefix ? [prefix] : ['acc', 'usr'];
+  targets.forEach(p => {
+    const idEl = document.getElementById(`${p}-edit-id`);
+    if (!idEl) return;
+    idEl.value = u.id;
+    document.getElementById(`${p}-fullname`).value = u.fullname;
+    document.getElementById(`${p}-username`).value = u.username;
+    document.getElementById(`${p}-role`).value = u.role;
+    document.getElementById(`${p}-password`).value = '';
+  });
+  const titleEl = document.getElementById('acc-form-title');
+  if (titleEl && prefix === 'acc') {
+    titleEl.innerHTML = `<i class="fa-solid fa-user-pen mr-2" style="color: var(--color-primary);"></i>Edit Akun (@${u.username})`;
+  }
+}
+
+function toggleUserActive(id) {
+  if (!canManageAccounts() || id === db.loggedInUserId) return;
+  const target = db.users.find(x => x.id === id);
+  if (!target) return;
+  if (target.id === 'usr-superadmin' || (target.role === 'Superadmin' && getCurrentUser()?.role !== 'Superadmin')) {
+    showPopup('Tidak Diizinkan', 'Status akun Superadmin ini tidak dapat dinonaktifkan.', 'warning');
+    return;
+  }
+  target.active = target.active === false ? true : false;
+  logActivity('Status Akun', `Akun ${target.fullname} (@${target.username}) diubah menjadi ${target.active ? 'Aktif' : 'Nonaktif'}`);
+  saveDatabase();
+  renderAccountsPage();
+  renderSettingsPage();
+  showPopup('Status Diperbarui', `${target.fullname} sekarang ${target.active ? 'Aktif' : 'Nonaktif'}.`, 'info');
 }
 
 function deleteUserAccount(id) {
-  if (!isAdminUser() || id === db.loggedInUserId) return;
+  if (!canManageAccounts() || id === db.loggedInUserId) return;
   const target = db.users.find(x => x.id === id);
   if (target?.role === 'Superadmin' && getCurrentUser()?.role !== 'Superadmin') {
     showPopup('Akses Ditolak', 'Akun Superadmin hanya dapat dihapus oleh Superadmin.', 'error');
@@ -3912,16 +4177,27 @@ function deleteUserAccount(id) {
     return;
   }
   db.users = db.users.filter(x => x.id !== id);
+  logActivity('Hapus Akun', `Akun ${target?.fullname || id} dihapus`);
   saveDatabase();
+  renderAccountsPage();
   renderSettingsPage();
 }
 
-function resetUserAccountForm() {
-  document.getElementById('usr-edit-id').value = '';
-  document.getElementById('usr-fullname').value = '';
-  document.getElementById('usr-username').value = '';
-  document.getElementById('usr-role').value = 'Kasir';
-  document.getElementById('usr-password').value = '';
+function resetUserAccountForm(prefix = 'usr') {
+  const targets = prefix ? [prefix] : ['acc', 'usr'];
+  targets.forEach(p => {
+    const idEl = document.getElementById(`${p}-edit-id`);
+    if (!idEl) return;
+    idEl.value = '';
+    document.getElementById(`${p}-fullname`).value = '';
+    document.getElementById(`${p}-username`).value = '';
+    document.getElementById(`${p}-role`).value = 'Kasir';
+    document.getElementById(`${p}-password`).value = '';
+  });
+  const titleEl = document.getElementById('acc-form-title');
+  if (titleEl && prefix === 'acc') {
+    titleEl.innerHTML = `<i class="fa-solid fa-user-plus mr-2" style="color: var(--color-primary);"></i>Tambah / Edit Akun`;
+  }
 }
 
 function getSupabaseClient() {
@@ -3960,7 +4236,7 @@ async function refreshSupabaseAuthStatus() {
 }
 
 async function supabaseSignIn() {
-  if (!isAdminUser()) return;
+  if (!canAccessTab('pengaturan')) return;
   const client = getSupabaseClient();
   if (!client) return showPopup('Koneksi Belum Siap', 'Layanan koneksi belum tersedia.', 'warning');
   const email = document.getElementById('sb-auth-email').value.trim();
@@ -3975,7 +4251,7 @@ async function supabaseSignIn() {
 }
 
 async function supabaseSignUp() {
-  if (!isAdminUser()) return;
+  if (!canAccessTab('pengaturan')) return;
   const client = getSupabaseClient();
   if (!client) return showPopup('Koneksi Belum Siap', 'Layanan koneksi belum tersedia.', 'warning');
   const email = document.getElementById('sb-auth-email').value.trim();
@@ -4193,7 +4469,7 @@ async function syncToSupabase(manual = false) {
 
 async function pullFromSupabase(options = {}) {
   const silent = Boolean(options?.silent);
-  if (!silent && !isAdminUser()) return { hasData: false };
+  if (!silent && !canAccessTab('pengaturan')) return { hasData: false };
   const client = getSupabaseClient();
   if (!client) {
     if (!silent) showPopup('Koneksi Belum Siap', 'Layanan koneksi belum tersedia.', 'warning');
@@ -4244,7 +4520,7 @@ async function pullFromSupabase(options = {}) {
 }
 
 function saveSupabaseConfig() {
-  if (!isAdminUser()) return;
+  if (!canAccessTab('pengaturan')) return;
   const url = document.getElementById('sb-url')?.value.trim() || '';
   const anonKey = document.getElementById('sb-anon-key')?.value.trim() || '';
   db.supabaseConfig = { url, anonKey };
@@ -4342,7 +4618,7 @@ function copySupabaseSql() {
 }
 
 function downloadBackupJson() {
-  if (!isAdminUser()) return;
+  if (!canAccessTab('pengaturan')) return;
   const blob = new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -4354,7 +4630,7 @@ function downloadBackupJson() {
 }
 
 function restoreBackupJson(event) {
-  if (!isAdminUser()) return;
+  if (!canAccessTab('pengaturan')) return;
   const file = event.target.files?.[0];
   if (!file) return;
   const reader = new FileReader();
@@ -4501,6 +4777,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   bindPasswordTypingReveal('login-password', 'toggle-login-pass-btn');
   bindPasswordTypingReveal('setup-password', 'toggle-setup-pass-btn');
   bindPasswordTypingReveal('usr-password', 'toggle-usr-pass-btn');
+  bindPasswordTypingReveal('acc-password', 'toggle-acc-pass-btn');
   startAutoRefreshSystem();
 
   const client = getSupabaseClient();
