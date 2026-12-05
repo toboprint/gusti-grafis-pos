@@ -8,6 +8,9 @@ const DEFAULT_SUPABASE_CONFIG = {
 let supabaseClientInstance = null;
 let supabaseClientSignature = '';
 let supabaseSyncTimer = null;
+let supabaseRealtimeChannel = null;
+let lastCloudPushAt = 0;
+let pendingCloudSync = false;
 
 let ordersPage = 1;
 let productsPage = 1;
@@ -404,8 +407,10 @@ function toggleTypedPasswordVisibility(inputId, iconId) {
 }
 
 function switchAuthMode(mode) {
+  const cloudForm = document.getElementById('cloud-login-form');
   const loginForm = document.getElementById('login-form');
   const setupForm = document.getElementById('setup-form');
+  const tCloud = document.getElementById('auth-tab-cloud');
   const tLogin = document.getElementById('auth-tab-login');
   const tSetup = document.getElementById('auth-tab-setup');
   const roleSel = document.getElementById('setup-role');
@@ -421,16 +426,92 @@ function switchAuthMode(mode) {
     notice.innerHTML = `<i class="fa-solid fa-user-plus mr-1"></i> Daftarkan akun pengguna baru (<strong>Admin</strong> atau <strong>Kasir</strong>).`;
   }
 
-  if (mode === 'login') {
+  cloudForm?.classList.add('hidden');
+  loginForm.classList.add('hidden');
+  setupForm.classList.add('hidden');
+  if (tCloud) tCloud.className = 'py-2 rounded-xl opacity-80 hover:opacity-100 transition';
+  if (tLogin) tLogin.className = 'py-2 rounded-xl opacity-80 hover:opacity-100 transition';
+  if (tSetup) tSetup.className = 'py-2 rounded-xl opacity-80 hover:opacity-100 transition';
+
+  if (mode === 'cloud' && cloudForm) {
+    cloudForm.classList.remove('hidden');
+    if (tCloud) tCloud.className = 'py-2 rounded-xl theme-primary-btn shadow transition';
+  } else if (mode === 'login') {
     loginForm.classList.remove('hidden');
-    setupForm.classList.add('hidden');
-    tLogin.className = 'py-2.5 rounded-xl theme-primary-btn shadow transition';
-    tSetup.className = 'py-2.5 rounded-xl opacity-80 hover:opacity-100 transition';
+    if (tLogin) tLogin.className = 'py-2 rounded-xl theme-primary-btn shadow transition';
   } else {
-    loginForm.classList.add('hidden');
     setupForm.classList.remove('hidden');
-    tSetup.className = 'py-2.5 rounded-xl bg-emerald-600 text-white shadow transition';
-    tLogin.className = 'py-2.5 rounded-xl opacity-80 hover:opacity-100 transition';
+    if (tSetup) tSetup.className = 'py-2 rounded-xl bg-emerald-600 text-white shadow transition';
+  }
+}
+
+async function completeCloudSessionLogin(sbUser) {
+  if (!sbUser?.id) return false;
+  const pullRes = await pullFromSupabase({ silent: true });
+  const emailName = (sbUser.email || 'admin').split('@')[0];
+
+  let activeUser = db.users.find(u => u.active !== false && u.role === 'Admin') || db.users.find(u => u.active !== false);
+  if (!activeUser) {
+    activeUser = {
+      id: 'usr-cloud-' + sbUser.id.slice(0, 8),
+      fullname: emailName,
+      username: emailName.toLowerCase(),
+      role: 'Admin',
+      passwordHash: '',
+      active: true,
+      createdAt: new Date().toISOString()
+    };
+    db.users.push(activeUser);
+  }
+
+  db.loggedInUserId = activeUser.id;
+  saveDatabase(true);
+  enterApplication();
+  subscribeSupabaseRealtime(sbUser.id);
+
+  if (!pullRes?.hasData) {
+    await syncToSupabase(false);
+  }
+  updateSyncIndicator('Online • Supabase Cloud');
+  return true;
+}
+
+async function handleCloudLogin(e) {
+  e.preventDefault();
+  const client = getSupabaseClient();
+  if (!client) return showPopup('Koneksi Belum Siap', 'Konfigurasi Supabase belum tersedia.', 'error');
+  const btn = document.getElementById('cloud-login-submit-btn');
+  if (btn) btn.disabled = true;
+  try {
+    const email = document.getElementById('cloud-auth-email').value.trim();
+    const password = document.getElementById('cloud-auth-password').value;
+    const { data, error } = await client.auth.signInWithPassword({ email, password });
+    if (error) return showPopup('Login Cloud Gagal', error.message, 'error');
+    document.getElementById('cloud-auth-password').value = '';
+    await completeCloudSessionLogin(data.user);
+    logActivity('Login Cloud', `Masuk mode Full Online sebagai ${email}`);
+    showPopup('Terhubung Full Online', `Data toko berhasil dimuat dari Supabase (${email}).`, 'success');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function handleCloudRegister() {
+  const client = getSupabaseClient();
+  if (!client) return showPopup('Koneksi Belum Siap', 'Konfigurasi Supabase belum tersedia.', 'error');
+  const email = document.getElementById('cloud-auth-email').value.trim();
+  const password = document.getElementById('cloud-auth-password').value;
+  if (!email || password.length < 6) {
+    return showPopup('Data Tidak Valid', 'Masukkan email valid dan password minimal 6 karakter.', 'warning');
+  }
+  const { data, error } = await client.auth.signUp({ email, password });
+  if (error) return showPopup('Daftar Cloud Gagal', error.message, 'error');
+  if (data.session?.user) {
+    document.getElementById('cloud-auth-password').value = '';
+    await completeCloudSessionLogin(data.session.user);
+    showPopup('Akun Cloud Siap', `Akun ${email} dibuat & langsung terhubung Full Online.`, 'success');
+  } else {
+    showPopup('Cek Email Verifikasi', 'Pendaftaran berhasil. Silakan verifikasi email Anda lalu klik Masuk Cloud.', 'info');
   }
 }
 
@@ -501,14 +582,21 @@ async function handleSetupAdmin(e) {
   showPopup('Akun Berhasil Dibuat', `Anda masuk sebagai ${fullname} (${role}).`, 'success');
 }
 
-function logoutUser() {
+async function logoutUser() {
   const u = getCurrentUser();
   if (u) logActivity('Logout', `${u.fullname} keluar dari aplikasi`);
   db.loggedInUserId = null;
-  saveDatabase();
+  saveDatabase(true);
+  try {
+    const client = getSupabaseClient();
+    if (client) {
+      if (supabaseRealtimeChannel) client.removeChannel(supabaseRealtimeChannel);
+      await client.auth.signOut();
+    }
+  } catch (e) {}
   document.getElementById('app-shell').classList.add('hidden');
   document.getElementById('auth-screen').classList.remove('hidden');
-  switchAuthMode('login');
+  switchAuthMode('cloud');
   showPopup('Keluar Berhasil', 'Sesi Anda telah diakhiri.', 'info');
 }
 
@@ -3861,17 +3949,161 @@ async function supabaseSignOut() {
   showPopup('Keluar Cloud', 'Sesi cloud Supabase telah diakhiri.', 'info');
 }
 
+async function syncRelationalTablesToSupabase(client, userId) {
+  try {
+    if (db.users?.length) {
+      await client.from('users_profiles').upsert(
+        db.users.map(u => ({
+          owner_id: userId,
+          local_id: u.id,
+          fullname: u.fullname || u.username,
+          username: u.username,
+          role: u.role === 'Kasir' ? 'Kasir' : 'Admin',
+          active: u.active !== false
+        })),
+        { onConflict: 'owner_id,username' }
+      );
+    }
+
+    if (db.products?.length) {
+      await client.from('products').upsert(
+        db.products.map(p => ({
+          owner_id: userId,
+          local_id: p.id,
+          code: p.code || p.id,
+          name: p.name,
+          category: p.category || null,
+          unit: p.unit || 'Pcs',
+          price: Math.round(Number(p.price) || 0),
+          cost: Math.round(Number(p.cost) || 0),
+          stock: Number(p.stock) || 0,
+          min_stock: Number(p.minStock) || 15,
+          is_service: Boolean(p.isService),
+          image_url: p.imageUrl || null
+        })),
+        { onConflict: 'owner_id,code' }
+      );
+    }
+
+    if (db.orders?.length) {
+      await client.from('orders').upsert(
+        db.orders.map(o => ({
+          owner_id: userId,
+          local_id: o.id,
+          order_no: o.orderNo || o.id,
+          customer_name: o.customerName || 'Umum',
+          customer_wa: o.customerWa || null,
+          cashier_name: o.cashierName || null,
+          order_date: o.date || todayIsoDate(),
+          deadline: o.deadline || null,
+          subtotal: Math.round(Number(o.subtotal) || 0),
+          discount: Math.round(Number(o.discount) || 0),
+          total: Math.round(Number(o.total) || 0),
+          paid: Math.round(Number(o.paid) || 0),
+          remaining: Math.round(Number(o.remaining) || 0),
+          payment_method: o.paymentMethod || null,
+          prod_status: o.prodStatus || 'Cetak',
+          pay_status: o.payStatus || 'Belum Bayar',
+          status: o.status || 'Aktif',
+          items: Array.isArray(o.items) ? o.items : []
+        })),
+        { onConflict: 'owner_id,order_no' }
+      );
+    }
+
+    const replaceTable = async (table, rows) => {
+      await client.from(table).delete().eq('owner_id', userId);
+      if (rows.length) await client.from(table).insert(rows);
+    };
+
+    await replaceTable('customers', (db.customers || []).map(c => ({
+      owner_id: userId,
+      local_id: c.id,
+      name: c.name,
+      wa: c.wa || null,
+      address: c.address || null,
+      note: c.note || null,
+      registered_date: c.registeredDate || todayIsoDate()
+    })));
+
+    await replaceTable('suppliers', (db.suppliers || []).map(s => ({
+      owner_id: userId,
+      local_id: s.id,
+      name: s.name,
+      phone: s.phone || null,
+      address: s.address || null,
+      note: s.note || null
+    })));
+
+    await replaceTable('kulakan', (db.kulakan || []).map(k => ({
+      owner_id: userId,
+      local_id: k.id,
+      date: k.date || todayIsoDate(),
+      supplier_name: k.supplierName || null,
+      item_name: k.itemName || 'Belanja Bahan',
+      qty: Number(k.qty) || 1,
+      total_cost: Math.round(Number(k.totalCost) || 0),
+      note: k.note || null
+    })));
+
+    await replaceTable('finance_entries', (db.finance || []).map(f => ({
+      owner_id: userId,
+      local_id: f.id,
+      date: f.date || todayIsoDate(),
+      type: f.type || 'Pengeluaran',
+      category: f.category || null,
+      amount: Math.round(Number(f.amount) || 0),
+      note: f.note || null
+    })));
+  } catch (err) {
+    console.warn('Relational sync warning:', err);
+  }
+}
+
+function subscribeSupabaseRealtime(userId) {
+  const client = getSupabaseClient();
+  if (!client || !userId) return;
+  if (supabaseRealtimeChannel) {
+    try { client.removeChannel(supabaseRealtimeChannel); } catch (e) {}
+  }
+  supabaseRealtimeChannel = client
+    .channel(`gusti-grafis-sync-${userId}`)
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'app_snapshots', filter: `owner_id=eq.${userId}` },
+      async payload => {
+        const remoteUpdated = payload?.new?.updated_at ? new Date(payload.new.updated_at).getTime() : 0;
+        if (remoteUpdated && remoteUpdated - lastCloudPushAt > 2500) {
+          await pullFromSupabase({ silent: true });
+          updateSyncIndicator('Realtime Sync • Supabase');
+        }
+      }
+    )
+    .subscribe();
+}
+
 function scheduleSupabaseSync() {
+  if (!navigator.onLine) {
+    pendingCloudSync = true;
+    updateSyncIndicator('Offline • Antre Sync Cloud');
+    return;
+  }
   if (supabaseSyncTimer) clearTimeout(supabaseSyncTimer);
   supabaseSyncTimer = setTimeout(() => {
     syncToSupabase(false);
-  }, 1500);
+  }, 800);
 }
 
 async function syncToSupabase(manual = false) {
   const client = getSupabaseClient();
   if (!client) {
     if (manual) showPopup('Koneksi Belum Siap', 'Pastikan URL dan Key Supabase sudah diisi.', 'warning');
+    return;
+  }
+  if (!navigator.onLine) {
+    pendingCloudSync = true;
+    updateSyncIndicator('Offline • Antre Sync Cloud');
+    if (manual) showPopup('Sedang Offline', 'Perubahan disimpan sementara dan akan otomatis dikirim saat online.', 'warning');
     return;
   }
   try {
@@ -3882,22 +4114,26 @@ async function syncToSupabase(manual = false) {
       return;
     }
 
+    const nowIso = new Date().toISOString();
+    lastCloudPushAt = Date.now();
     const { loggedInUserId, supabaseConfig, ...cleanPayload } = db;
     const { error } = await client
       .from('app_snapshots')
       .upsert({
         owner_id: userId,
         payload: cleanPayload,
-        updated_at: new Date().toISOString()
+        updated_at: nowIso
       }, { onConflict: 'owner_id' });
 
     if (error) {
       if (manual) showPopup('Gagal Sync Cloud', error.message, 'error');
       return;
     }
-    updateSyncIndicator('Tersimpan Lokal & Cloud');
+    pendingCloudSync = false;
+    await syncRelationalTablesToSupabase(client, userId);
+    updateSyncIndicator('Online • Supabase Cloud');
     if (manual) {
-      logActivity('Supabase Sync', 'Snapshot database berhasil disinkronkan ke cloud');
+      logActivity('Supabase Sync', 'Database & tabel relasional berhasil disinkronkan ke cloud');
       showPopup('Sync Cloud Berhasil', 'Seluruh data operasional berhasil disimpan ke Supabase.', 'success');
     }
   } catch (err) {
@@ -3905,13 +4141,20 @@ async function syncToSupabase(manual = false) {
   }
 }
 
-async function pullFromSupabase() {
-  if (!isAdminUser()) return;
+async function pullFromSupabase(options = {}) {
+  const silent = Boolean(options?.silent);
+  if (!silent && !isAdminUser()) return { hasData: false };
   const client = getSupabaseClient();
-  if (!client) return showPopup('Koneksi Belum Siap', 'Pastikan URL dan Key Supabase sudah diisi.', 'warning');
+  if (!client) {
+    if (!silent) showPopup('Koneksi Belum Siap', 'Pastikan URL dan Key Supabase sudah diisi.', 'warning');
+    return { hasData: false };
+  }
   const { data: sessionData } = await client.auth.getSession();
   const userId = sessionData?.session?.user?.id;
-  if (!userId) return showPopup('Belum Login Cloud', 'Silakan login akun Supabase terlebih dahulu.', 'warning');
+  if (!userId) {
+    if (!silent) showPopup('Belum Login Cloud', 'Silakan login akun Supabase terlebih dahulu.', 'warning');
+    return { hasData: false };
+  }
 
   const { data, error } = await client
     .from('app_snapshots')
@@ -3919,8 +4162,14 @@ async function pullFromSupabase() {
     .eq('owner_id', userId)
     .maybeSingle();
 
-  if (error) return showPopup('Gagal Tarik Data', error.message, 'error');
-  if (!data?.payload) return showPopup('Data Cloud Kosong', 'Belum ada snapshot tersimpan di Supabase untuk akun ini.', 'info');
+  if (error) {
+    if (!silent) showPopup('Gagal Tarik Data', error.message, 'error');
+    return { hasData: false, error };
+  }
+  if (!data?.payload) {
+    if (!silent) showPopup('Data Cloud Kosong', 'Belum ada snapshot tersimpan di Supabase untuk akun ini.', 'info');
+    return { hasData: false };
+  }
 
   const def = getDefaultDatabase();
   const currentSessionUser = db.loggedInUserId;
@@ -3936,8 +4185,11 @@ async function pullFromSupabase() {
   saveDatabase(true);
   applyGlobalTheme();
   applyBrandingIdentity();
-  renderAll();
-  showPopup('Data Cloud Dimuat', `Data berhasil dipulihkan dari Supabase (${new Date(data.updated_at).toLocaleString('id-ID')}).`, 'success');
+  if (getCurrentUser()) renderAll();
+  if (!silent) {
+    showPopup('Data Cloud Dimuat', `Data berhasil dipulihkan dari Supabase (${new Date(data.updated_at).toLocaleString('id-ID')}).`, 'success');
+  }
+  return { hasData: true, updatedAt: data.updated_at };
 }
 
 function saveSupabaseConfig() {
@@ -4183,7 +4435,16 @@ function renderPaginationControls(containerId, page, totalPages, totalItems, onP
 // =========================================================================
 // INISIALISASI APLIKASI
 // =========================================================================
-window.addEventListener('DOMContentLoaded', () => {
+window.addEventListener('online', () => {
+  if (pendingCloudSync) syncToSupabase(false);
+  else updateSyncIndicator('Online • Supabase Cloud');
+});
+
+window.addEventListener('offline', () => {
+  updateSyncIndicator('Offline • Mode Lokal');
+});
+
+window.addEventListener('DOMContentLoaded', async () => {
   applyGlobalTheme();
   startLiveClock();
   bindPasswordTypingReveal('login-password', 'toggle-login-pass-btn');
@@ -4191,12 +4452,23 @@ window.addEventListener('DOMContentLoaded', () => {
   bindPasswordTypingReveal('usr-password', 'toggle-usr-pass-btn');
   startAutoRefreshSystem();
 
+  const client = getSupabaseClient();
+  if (client && navigator.onLine) {
+    try {
+      const { data } = await client.auth.getSession();
+      if (data?.session?.user) {
+        await completeCloudSessionLogin(data.session.user);
+        return;
+      }
+    } catch (e) {}
+  }
+
   const activeUser = getCurrentUser();
   if (activeUser && activeUser.active !== false) {
     enterApplication();
   } else {
     document.getElementById('auth-screen').classList.remove('hidden');
     document.getElementById('app-shell').classList.add('hidden');
-    switchAuthMode(db.users.length === 0 ? 'setup' : 'login');
+    switchAuthMode('cloud');
   }
 });

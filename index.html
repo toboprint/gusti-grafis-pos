@@ -73,11 +73,35 @@
         </div>
       </div>
 
-      <!-- Mode Switch: Login atau Setup Admin Pertama -->
-      <div id="auth-mode-tabs" class="grid grid-cols-2 gap-2 p-1 rounded-2xl border text-xs font-extrabold" style="border-color: var(--color-border);">
-        <button type="button" id="auth-tab-login" onclick="switchAuthMode('login')" class="py-2.5 rounded-xl theme-primary-btn shadow transition">Masuk Akun</button>
-        <button type="button" id="auth-tab-setup" onclick="switchAuthMode('setup')" class="py-2.5 rounded-xl opacity-80 hover:opacity-100 transition">Setup Admin Awal</button>
+      <!-- Mode Switch: Cloud Supabase, Login Lokal, atau Setup Admin -->
+      <div id="auth-mode-tabs" class="grid grid-cols-3 gap-1.5 p-1 rounded-2xl border text-[11px] font-extrabold" style="border-color: var(--color-border);">
+        <button type="button" id="auth-tab-cloud" onclick="switchAuthMode('cloud')" class="py-2 rounded-xl theme-primary-btn shadow transition"><i class="fa-solid fa-cloud mr-1"></i>Cloud</button>
+        <button type="button" id="auth-tab-login" onclick="switchAuthMode('login')" class="py-2 rounded-xl opacity-80 hover:opacity-100 transition">Masuk Lokal</button>
+        <button type="button" id="auth-tab-setup" onclick="switchAuthMode('setup')" class="py-2 rounded-xl opacity-80 hover:opacity-100 transition">Setup Awal</button>
       </div>
+
+      <!-- FORM LOGIN CLOUD SUPABASE (FULL ONLINE MULTI-PERANGKAT) -->
+      <form id="cloud-login-form" onsubmit="handleCloudLogin(event)" class="hidden space-y-3.5">
+        <div class="p-3 rounded-xl text-[11px] font-semibold theme-accent-badge">
+          <i class="fa-solid fa-globe mr-1"></i> Mode <strong>Full Online Supabase</strong>: Data kasir, produk, pesanan, dan laporan tersinkron otomatis antar perangkat.
+        </div>
+        <div>
+          <label class="block text-xs font-bold mb-1">Email Akun Supabase *</label>
+          <input type="email" id="cloud-auth-email" required autocomplete="email" placeholder="contoh@toko.com" class="w-full px-3.5 py-2.5 rounded-xl bg-white/80 dark:bg-slate-900/80 border text-sm outline-none focus:ring-2" style="border-color: var(--color-border);" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold mb-1">Password Cloud *</label>
+          <input type="password" id="cloud-auth-password" required minlength="6" autocomplete="current-password" placeholder="Minimal 6 karakter..." class="w-full px-3.5 py-2.5 rounded-xl bg-white/80 dark:bg-slate-900/80 border text-sm outline-none focus:ring-2" style="border-color: var(--color-border);" />
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <button type="submit" id="cloud-login-submit-btn" class="py-3 rounded-xl theme-primary-btn font-extrabold text-xs sm:text-sm shadow-lg transition flex items-center justify-center gap-1.5">
+            <i class="fa-solid fa-cloud-arrow-down"></i> Masuk Cloud
+          </button>
+          <button type="button" onclick="handleCloudRegister()" class="py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs sm:text-sm shadow-lg transition flex items-center justify-center gap-1.5">
+            <i class="fa-solid fa-user-plus"></i> Daftar Baru
+          </button>
+        </div>
+      </form>
 
       <!-- FORM LOGIN -->
       <form id="login-form" onsubmit="handleLogin(event)" class="space-y-4">
