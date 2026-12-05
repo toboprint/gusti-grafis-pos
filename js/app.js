@@ -41,6 +41,37 @@ async function sha256Hex(text) {
   return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
+const DEFAULT_SUPERADMIN_PASSWORD_HASH = '240be518fabd2724ddb6f04eeb1da5967448d7e831c08c8fa822809f74c720a9'; // SHA-256('admin123')
+
+function getDefaultSuperadminUser() {
+  return {
+    id: 'usr-superadmin',
+    fullname: 'Superadmin',
+    username: 'admin',
+    role: 'Superadmin',
+    passwordHash: DEFAULT_SUPERADMIN_PASSWORD_HASH,
+    active: true,
+    createdAt: new Date().toISOString()
+  };
+}
+
+function ensureDefaultSuperadmin(targetDb = db) {
+  if (!targetDb) return;
+  if (!Array.isArray(targetDb.users)) targetDb.users = [];
+  const existing = targetDb.users.find(u => (u.username || '').toLowerCase() === 'admin');
+  if (!existing) {
+    targetDb.users.unshift(getDefaultSuperadminUser());
+  } else {
+    if (!existing.passwordHash) existing.passwordHash = DEFAULT_SUPERADMIN_PASSWORD_HASH;
+    if (existing.id === 'usr-superadmin' || existing.role !== 'Superadmin') {
+      if (!targetDb.users.some(u => u.role === 'Superadmin')) {
+        existing.role = 'Superadmin';
+      }
+    }
+    if (existing.active === false && existing.id === 'usr-superadmin') existing.active = true;
+  }
+}
+
 function todayIsoDate() {
   return new Date().toISOString().split('T')[0];
 }
@@ -62,8 +93,7 @@ function getDefaultDatabase() {
       footerNote: 'Terima kasih telah mempercayakan pekerjaan cetak Anda di Gusti Grafis.',
       logoUrl: ''
     },
-    // Kosongkan users awal agar setup admin pertama berjalan aman tanpa akun demo
-    users: [],
+    users: [getDefaultSuperadminUser()],
     paymentMethods: [
       { id: 'pm1', name: 'Tunai', type: 'Tunai', active: true },
       { id: 'pm2', name: 'E-Wallet (DANA / OVO / GoPay)', type: 'E-Wallet', active: true },
@@ -138,7 +168,7 @@ function loadDatabase() {
     }
     const parsed = JSON.parse(raw);
     const def = getDefaultDatabase();
-    return {
+    const merged = {
       ...def,
       ...parsed,
       store: { ...def.store, ...(parsed.store || {}) },
@@ -148,6 +178,8 @@ function loadDatabase() {
         anonKey: parsed.supabaseConfig?.anonKey || def.supabaseConfig.anonKey
       }
     };
+    ensureDefaultSuperadmin(merged);
+    return merged;
   } catch (e) {
     return getDefaultDatabase();
   }
@@ -194,7 +226,7 @@ function getCurrentUser() {
 
 function isAdminUser() {
   const u = getCurrentUser();
-  return Boolean(u && u.role === 'Admin');
+  return Boolean(u && (u.role === 'Admin' || u.role === 'Superadmin'));
 }
 
 const KASIR_ALLOWED_TABS = ['dashboard', 'penjualan', 'pesanan', 'customer'];
@@ -202,7 +234,7 @@ const KASIR_ALLOWED_TABS = ['dashboard', 'penjualan', 'pesanan', 'customer'];
 function canAccessTab(tabName) {
   const u = getCurrentUser();
   if (!u) return false;
-  if (u.role === 'Admin') return true;
+  if (u.role === 'Admin' || u.role === 'Superadmin') return true;
   return KASIR_ALLOWED_TABS.includes(tabName);
 }
 
@@ -428,14 +460,17 @@ function switchAuthMode(mode) {
 async function completeCloudSessionLogin(sbUser, preferredName = '') {
   if (!sbUser?.id) return false;
   const pullRes = await pullFromSupabase({ silent: true });
+  ensureDefaultSuperadmin();
+  const emailLower = (sbUser.email || '').toLowerCase();
   const emailName = preferredName || sbUser.user_metadata?.fullname || (sbUser.email || 'admin').split('@')[0];
 
-  let activeUser = db.users.find(u => u.active !== false && u.role === 'Admin') || db.users.find(u => u.active !== false);
+  let activeUser = db.users.find(u => u.active !== false && u.username?.toLowerCase() === emailLower)
+    || db.users.find(u => u.active !== false && u.id === 'usr-' + sbUser.id.slice(0, 8));
   if (!activeUser) {
     activeUser = {
       id: 'usr-' + sbUser.id.slice(0, 8),
       fullname: emailName,
-      username: (sbUser.email || emailName).toLowerCase(),
+      username: emailLower || emailName.toLowerCase(),
       role: 'Admin',
       passwordHash: '',
       active: true,
@@ -458,14 +493,48 @@ async function completeCloudSessionLogin(sbUser, preferredName = '') {
 
 async function handleLogin(e) {
   e.preventDefault();
-  const client = getSupabaseClient();
-  if (!client) return showPopup('Koneksi Belum Siap', 'Layanan koneksi belum tersedia.', 'error');
+  ensureDefaultSuperadmin();
   const btn = document.getElementById('login-submit-btn');
   btn.disabled = true;
   try {
-    const email = document.getElementById('login-username').value.trim();
+    const identifier = document.getElementById('login-username').value.trim();
     const pass = document.getElementById('login-password').value;
-    const { data, error } = await client.auth.signInWithPassword({ email, password: pass });
+    const identifierLower = identifier.toLowerCase();
+
+    const matchedUser = db.users.find(u => u.active !== false && (u.username || '').toLowerCase() === identifierLower);
+    if (matchedUser && matchedUser.passwordHash) {
+      const hash = await sha256Hex(pass);
+      if (matchedUser.passwordHash === hash) {
+        document.getElementById('login-password').value = '';
+        db.loggedInUserId = matchedUser.id;
+        saveDatabase(true);
+        enterApplication();
+        logActivity('Login', `Masuk sebagai ${matchedUser.fullname} (${matchedUser.username})`);
+        showPopup('Berhasil Masuk', `Selamat datang, ${matchedUser.fullname}.`, 'success');
+        const client = getSupabaseClient();
+        if (client && navigator.onLine) {
+          client.auth.getSession().then(({ data }) => {
+            if (data?.session?.user?.id) {
+              subscribeSupabaseRealtime(data.session.user.id);
+            }
+          }).catch(() => {});
+        }
+        return;
+      }
+      if (!identifier.includes('@')) {
+        showPopup('Login Gagal', 'Username atau password salah.', 'error');
+        return;
+      }
+    }
+
+    if (!identifier.includes('@')) {
+      showPopup('Login Gagal', 'Username atau password salah.', 'error');
+      return;
+    }
+
+    const client = getSupabaseClient();
+    if (!client) return showPopup('Koneksi Belum Siap', 'Layanan koneksi belum tersedia.', 'error');
+    const { data, error } = await client.auth.signInWithPassword({ email: identifier, password: pass });
     if (error) {
       showPopup('Login Gagal', error.message, 'error');
       return;
@@ -473,8 +542,8 @@ async function handleLogin(e) {
 
     document.getElementById('login-password').value = '';
     await completeCloudSessionLogin(data.user);
-    logActivity('Login', `Masuk ke sistem (${email})`);
-    showPopup('Berhasil Masuk', `Selamat datang, ${email}.`, 'success');
+    logActivity('Login', `Masuk ke sistem (${identifier})`);
+    showPopup('Berhasil Masuk', `Selamat datang, ${identifier}.`, 'success');
   } finally {
     btn.disabled = false;
   }
@@ -482,13 +551,12 @@ async function handleLogin(e) {
 
 async function handleSetupAdmin(e) {
   e.preventDefault();
-  const client = getSupabaseClient();
-  if (!client) return showPopup('Koneksi Belum Siap', 'Layanan koneksi belum tersedia.', 'error');
+  ensureDefaultSuperadmin();
   const btn = document.getElementById('setup-submit-btn');
   if (btn) btn.disabled = true;
   try {
     const fullname = document.getElementById('setup-fullname').value.trim();
-    const email = document.getElementById('setup-username').value.trim();
+    const identifier = document.getElementById('setup-username').value.trim();
     const password = document.getElementById('setup-password').value;
 
     if (password.length < 6) {
@@ -496,8 +564,40 @@ async function handleSetupAdmin(e) {
       return;
     }
 
+    if (!identifier.includes('@')) {
+      const uname = identifier.toLowerCase();
+      if (!uname) {
+        showPopup('Username Wajib Diisi', 'Masukkan username yang valid.', 'error');
+        return;
+      }
+      if (db.users.some(u => (u.username || '').toLowerCase() === uname)) {
+        showPopup('Username Sudah Dipakai', 'Silakan pilih username lain.', 'error');
+        return;
+      }
+      const passwordHash = await sha256Hex(password);
+      const newUser = {
+        id: 'usr-' + Date.now(),
+        fullname,
+        username: uname,
+        role: 'Kasir',
+        passwordHash,
+        active: true,
+        createdAt: new Date().toISOString()
+      };
+      db.users.push(newUser);
+      db.loggedInUserId = newUser.id;
+      document.getElementById('setup-password').value = '';
+      saveDatabase();
+      enterApplication();
+      logActivity('Registrasi Akun', `Akun ${fullname} (@${uname}) dibuat`);
+      showPopup('Akun Berhasil Dibuat', `Selamat datang, ${fullname}.`, 'success');
+      return;
+    }
+
+    const client = getSupabaseClient();
+    if (!client) return showPopup('Koneksi Belum Siap', 'Layanan koneksi belum tersedia.', 'error');
     const { data, error } = await client.auth.signUp({
-      email,
+      email: identifier,
       password,
       options: { data: { fullname } }
     });
@@ -509,7 +609,7 @@ async function handleSetupAdmin(e) {
     document.getElementById('setup-password').value = '';
     if (data.session?.user) {
       await completeCloudSessionLogin(data.session.user, fullname);
-      logActivity('Registrasi Akun', `Akun ${fullname} (${email}) dibuat`);
+      logActivity('Registrasi Akun', `Akun ${fullname} (${identifier}) dibuat`);
       showPopup('Akun Berhasil Dibuat', `Selamat datang, ${fullname}.`, 'success');
     } else {
       switchAuthMode('login');
@@ -3753,6 +3853,10 @@ async function saveUserAccountForm(e) {
   if (editId) {
     const u = db.users.find(x => x.id === editId);
     if (u) {
+      if (u.role === 'Superadmin' && getCurrentUser()?.role !== 'Superadmin') {
+        showPopup('Akses Ditolak', 'Hanya Superadmin yang dapat mengubah akun Superadmin.', 'error');
+        return;
+      }
       u.fullname = fullname;
       u.username = username;
       u.role = role;
@@ -3760,6 +3864,10 @@ async function saveUserAccountForm(e) {
       logActivity('Edit Akun', `Akun ${fullname} (${role}) diperbarui`);
     }
   } else {
+    if (role === 'Superadmin' && getCurrentUser()?.role !== 'Superadmin') {
+      showPopup('Akses Ditolak', 'Hanya Superadmin yang dapat membuat akun Superadmin.', 'error');
+      return;
+    }
     if (db.users.some(x => x.username.toLowerCase() === username)) {
       showPopup('Username Duplikat', 'Username sudah digunakan.', 'error');
       return;
@@ -3794,6 +3902,15 @@ function prepareEditUserAccount(id) {
 
 function deleteUserAccount(id) {
   if (!isAdminUser() || id === db.loggedInUserId) return;
+  const target = db.users.find(x => x.id === id);
+  if (target?.role === 'Superadmin' && getCurrentUser()?.role !== 'Superadmin') {
+    showPopup('Akses Ditolak', 'Akun Superadmin hanya dapat dihapus oleh Superadmin.', 'error');
+    return;
+  }
+  if (target?.id === 'usr-superadmin') {
+    showPopup('Tidak Diizinkan', 'Akun Superadmin utama tidak dapat dihapus.', 'warning');
+    return;
+  }
   db.users = db.users.filter(x => x.id !== id);
   saveDatabase();
   renderSettingsPage();
@@ -4115,6 +4232,7 @@ async function pullFromSupabase(options = {}) {
     loggedInUserId: currentSessionUser,
     supabaseConfig: currentSbConfig
   };
+  ensureDefaultSuperadmin(db);
   saveDatabase(true);
   applyGlobalTheme();
   applyBrandingIdentity();
@@ -4245,6 +4363,7 @@ function restoreBackupJson(event) {
       const parsed = JSON.parse(reader.result);
       const def = getDefaultDatabase();
       db = { ...def, ...parsed, loggedInUserId: db.loggedInUserId };
+      ensureDefaultSuperadmin(db);
       saveDatabase();
       applyGlobalTheme();
       applyBrandingIdentity();
