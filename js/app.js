@@ -9,8 +9,11 @@ let supabaseClientInstance = null;
 let supabaseClientSignature = '';
 let supabaseSyncTimer = null;
 let supabaseRealtimeChannel = null;
-let lastCloudPushAt = 0;
+let supabasePollTimer = null;
+let lastKnownRemoteUpdatedAt = '';
 let pendingCloudSync = false;
+let isPullingFromCloud = false;
+const CLIENT_SYNC_ID = 'dev-' + Math.random().toString(36).slice(2, 10) + '-' + Date.now().toString(36);
 
 let ordersPage = 1;
 let productsPage = 1;
@@ -4398,14 +4401,49 @@ function subscribeSupabaseRealtime(userId) {
       'postgres_changes',
       { event: '*', schema: 'public', table: 'app_snapshots', filter: `owner_id=eq.${userId}` },
       async payload => {
-        const remoteUpdated = payload?.new?.updated_at ? new Date(payload.new.updated_at).getTime() : 0;
-        if (remoteUpdated && remoteUpdated - lastCloudPushAt > 2500) {
-          await pullFromSupabase({ silent: true });
-          updateSyncIndicator('Online');
-        }
+        const remoteOrigin = payload?.new?.payload?._syncOrigin;
+        const remoteUpdatedAt = payload?.new?.updated_at || '';
+        if (remoteOrigin && remoteOrigin === CLIENT_SYNC_ID) return;
+        if (remoteUpdatedAt && remoteUpdatedAt === lastKnownRemoteUpdatedAt) return;
+        await pullFromSupabase({ silent: true });
+        updateSyncIndicator('Realtime Sync • Supabase');
       }
     )
-    .subscribe();
+    .subscribe(status => {
+      if (status === 'SUBSCRIBED') {
+        updateSyncIndicator('Online • Realtime Aktif');
+      }
+    });
+
+  if (supabasePollTimer) clearInterval(supabasePollTimer);
+  supabasePollTimer = setInterval(() => {
+    if (document.visibilityState === 'visible') {
+      checkRemoteSnapshotUpdate();
+    }
+  }, 8000);
+}
+
+async function checkRemoteSnapshotUpdate() {
+  if (isPullingFromCloud || !navigator.onLine) return;
+  const client = getSupabaseClient();
+  if (!client) return;
+  try {
+    const { data: sessionData } = await client.auth.getSession();
+    const userId = sessionData?.session?.user?.id;
+    if (!userId) return;
+
+    const { data, error } = await client
+      .from('app_snapshots')
+      .select('updated_at')
+      .eq('owner_id', userId)
+      .maybeSingle();
+
+    if (error || !data?.updated_at) return;
+    if (data.updated_at !== lastKnownRemoteUpdatedAt) {
+      await pullFromSupabase({ silent: true });
+      updateSyncIndicator('Online • Tersinkron Otomatis');
+    }
+  } catch (e) {}
 }
 
 function scheduleSupabaseSync() {
@@ -4441,8 +4479,8 @@ async function syncToSupabase(manual = false) {
     }
 
     const nowIso = new Date().toISOString();
-    lastCloudPushAt = Date.now();
-    const { loggedInUserId, supabaseConfig, ...cleanPayload } = db;
+    const { loggedInUserId, supabaseConfig, ...restDb } = db;
+    const cleanPayload = { ...restDb, _syncOrigin: CLIENT_SYNC_ID };
     const { error } = await client
       .from('app_snapshots')
       .upsert({
@@ -4455,6 +4493,7 @@ async function syncToSupabase(manual = false) {
       if (manual) showPopup('Gagal Sinkronisasi', error.message, 'error');
       return;
     }
+    lastKnownRemoteUpdatedAt = nowIso;
     pendingCloudSync = false;
     await syncRelationalTablesToSupabase(client, userId);
     updateSyncIndicator('Online');
@@ -4470,53 +4509,68 @@ async function syncToSupabase(manual = false) {
 async function pullFromSupabase(options = {}) {
   const silent = Boolean(options?.silent);
   if (!silent && !canAccessTab('pengaturan')) return { hasData: false };
+  if (isPullingFromCloud) return { hasData: false };
   const client = getSupabaseClient();
   if (!client) {
     if (!silent) showPopup('Koneksi Belum Siap', 'Layanan koneksi belum tersedia.', 'warning');
     return { hasData: false };
   }
-  const { data: sessionData } = await client.auth.getSession();
-  const userId = sessionData?.session?.user?.id;
-  if (!userId) {
-    if (!silent) showPopup('Belum Masuk', 'Silakan masuk dengan akun Anda terlebih dahulu.', 'warning');
-    return { hasData: false };
-  }
+  isPullingFromCloud = true;
+  try {
+    const { data: sessionData } = await client.auth.getSession();
+    const userId = sessionData?.session?.user?.id;
+    if (!userId) {
+      if (!silent) showPopup('Belum Masuk', 'Silakan masuk dengan akun Anda terlebih dahulu.', 'warning');
+      return { hasData: false };
+    }
 
-  const { data, error } = await client
-    .from('app_snapshots')
-    .select('payload, updated_at')
-    .eq('owner_id', userId)
-    .maybeSingle();
+    const { data, error } = await client
+      .from('app_snapshots')
+      .select('payload, updated_at')
+      .eq('owner_id', userId)
+      .maybeSingle();
 
-  if (error) {
-    if (!silent) showPopup('Gagal Memuat Data', error.message, 'error');
-    return { hasData: false, error };
-  }
-  if (!data?.payload) {
-    if (!silent) showPopup('Data Kosong', 'Belum ada data tersimpan untuk akun ini.', 'info');
-    return { hasData: false };
-  }
+    if (error) {
+      if (!silent) showPopup('Gagal Memuat Data', error.message, 'error');
+      return { hasData: false, error };
+    }
+    if (!data?.payload) {
+      if (!silent) showPopup('Data Kosong', 'Belum ada data tersimpan untuk akun ini.', 'info');
+      return { hasData: false };
+    }
 
-  const def = getDefaultDatabase();
-  const currentSessionUser = db.loggedInUserId;
-  const currentSbConfig = db.supabaseConfig;
-  db = {
-    ...def,
-    ...data.payload,
-    store: { ...def.store, ...(data.payload.store || {}) },
-    theme: { ...def.theme, ...(data.payload.theme || {}) },
-    loggedInUserId: currentSessionUser,
-    supabaseConfig: currentSbConfig
-  };
-  ensureDefaultSuperadmin(db);
-  saveDatabase(true);
-  applyGlobalTheme();
-  applyBrandingIdentity();
-  if (getCurrentUser()) renderAll();
-  if (!silent) {
-    showPopup('Data Dimuat', `Data berhasil dimuat (${new Date(data.updated_at).toLocaleString('id-ID')}).`, 'success');
+    lastKnownRemoteUpdatedAt = data.updated_at || '';
+    const def = getDefaultDatabase();
+    const currentSessionUser = db.loggedInUserId;
+    const currentSbConfig = db.supabaseConfig;
+    const { _syncOrigin, ...remotePayload } = data.payload;
+    db = {
+      ...def,
+      ...remotePayload,
+      store: { ...def.store, ...(remotePayload.store || {}) },
+      theme: { ...def.theme, ...(remotePayload.theme || {}) },
+      loggedInUserId: currentSessionUser,
+      supabaseConfig: currentSbConfig
+    };
+    ensureDefaultSuperadmin(db);
+    if (db.loggedInUserId && !db.users.some(u => u.id === db.loggedInUserId && u.active !== false)) {
+      const fallbackUser = db.users.find(u => u.active !== false && u.role === 'Admin') || db.users.find(u => u.active !== false);
+      if (fallbackUser) db.loggedInUserId = fallbackUser.id;
+    }
+    saveDatabase(true);
+    if (getCurrentUser()) {
+      manualRefreshAll(null, true);
+    } else {
+      applyGlobalTheme();
+      applyBrandingIdentity();
+    }
+    if (!silent) {
+      showPopup('Data Dimuat', `Data berhasil dimuat (${new Date(data.updated_at).toLocaleString('id-ID')}).`, 'success');
+    }
+    return { hasData: true, updatedAt: data.updated_at };
+  } finally {
+    isPullingFromCloud = false;
   }
-  return { hasData: true, updatedAt: data.updated_at };
 }
 
 function saveSupabaseConfig() {
@@ -4764,7 +4818,17 @@ function renderPaginationControls(containerId, page, totalPages, totalItems, onP
 // =========================================================================
 window.addEventListener('online', () => {
   if (pendingCloudSync) syncToSupabase(false);
-  else updateSyncIndicator('Online');
+  else checkRemoteSnapshotUpdate();
+});
+
+window.addEventListener('focus', () => {
+  checkRemoteSnapshotUpdate();
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    checkRemoteSnapshotUpdate();
+  }
 });
 
 window.addEventListener('offline', () => {
