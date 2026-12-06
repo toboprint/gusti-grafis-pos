@@ -93,6 +93,7 @@ function getDefaultDatabase() {
       wa: '081227225545',
       address: 'Jl. Pasundan Komplek Yuka I Blok E No. 3 RT. 28 RW. 6, Kalidoni, Palembang',
       bankInfo: 'BCA / DANA / QRIS Gusti Grafis',
+      bankAccounts: [],
       footerNote: 'Terima kasih telah mempercayakan pekerjaan cetak Anda di Gusti Grafis.',
       logoUrl: ''
     },
@@ -117,7 +118,8 @@ function getDefaultDatabase() {
       { id: 'ncr_bot', label: 'NCR BOT', name: 'NCR BOT', pricePerRim: 20000, active: true },
       { id: 'custom_1', label: 'Custom 1', name: 'NCR KUNING', pricePerRim: 21500, active: true },
       { id: 'custom_2', label: 'Custom 2', name: 'NCR HIJAU', pricePerRim: 21500, active: false },
-      { id: 'custom_3', label: 'Custom 3', name: 'NCR PINK', pricePerRim: 21500, active: false }
+      { id: 'custom_3', label: 'Custom 3', name: 'NCR PINK', pricePerRim: 21500, active: false },
+      { id: 'custom_4', label: 'Custom 4', name: 'NCR BIRU', pricePerRim: 21500, active: false }
     ],
     ncrPlySelections: ['ncr_top', 'ncr_bot', 'ncr_mid', 'custom_1', 'custom_2'],
     hppComponents: [
@@ -178,7 +180,11 @@ function loadDatabase() {
       ...parsed,
       inventoryLayers: Array.isArray(parsed.inventoryLayers) ? parsed.inventoryLayers : [],
       supplierProducts: Array.isArray(parsed.supplierProducts) ? parsed.supplierProducts : [],
-      store: { ...def.store, ...(parsed.store || {}) },
+      store: {
+        ...def.store,
+        ...(parsed.store || {}),
+        bankAccounts: Array.isArray(parsed.store?.bankAccounts) ? parsed.store.bankAccounts : []
+      },
       theme: { ...def.theme, ...(parsed.theme || {}) },
       supabaseConfig: {
         url: parsed.supabaseConfig?.url || def.supabaseConfig.url,
@@ -186,6 +192,10 @@ function loadDatabase() {
       }
     };
     ensureDefaultSuperadmin(merged);
+    if (!Array.isArray(merged.ncrMaterials)) merged.ncrMaterials = [...def.ncrMaterials];
+    if (!merged.ncrMaterials.some(m => m.id === 'custom_4')) {
+      merged.ncrMaterials.push({ id: 'custom_4', label: 'Custom 4', name: 'NCR BIRU', pricePerRim: 21500, active: false });
+    }
     return merged;
   } catch (e) {
     return getDefaultDatabase();
@@ -239,7 +249,6 @@ const ALL_APP_TABS = [
   { key: 'laporan', label: 'Laporan Keuangan', icon: 'fa-file-invoice-dollar' },
   { key: 'data', label: 'Data & Kalkulator Cetak', icon: 'fa-calculator' },
   { key: 'ai', label: 'Asisten AI', icon: 'fa-wand-magic-sparkles' },
-  { key: 'akun', label: 'Manajemen Akun', icon: 'fa-users-gear' },
   { key: 'pengaturan', label: 'Pengaturan', icon: 'fa-sliders' }
 ];
 
@@ -286,15 +295,56 @@ function hasActionPermission(permKey, user = getCurrentUser()) {
   return Boolean(getDefaultActionPerms(user.role)[permKey]);
 }
 
+function getDefaultModulePermissions(role) {
+  const isFull = role === 'Superadmin' || role === 'Admin';
+  const perms = {};
+  ALL_APP_TABS.forEach(t => {
+    const allowed = isFull || KASIR_ALLOWED_TABS.includes(t.key);
+    perms[t.key] = {
+      view: allowed,
+      create: isFull || (allowed && ['penjualan', 'pesanan', 'customer'].includes(t.key)),
+      edit: isFull || (allowed && ['penjualan', 'pesanan', 'customer'].includes(t.key)),
+      delete: isFull
+    };
+  });
+  return perms;
+}
+
+function getUserModulePermissions(user = getCurrentUser()) {
+  if (!user) return {};
+  if (user.role === 'Superadmin') return getDefaultModulePermissions('Superadmin');
+  const base = getDefaultModulePermissions(user.role);
+  const custom = user.permissions || {};
+  const merged = {};
+  ALL_APP_TABS.forEach(t => {
+    const legacyAllowed = Array.isArray(user.allowedTabs) ? user.allowedTabs.includes(t.key) : base[t.key].view;
+    merged[t.key] = {
+      view: typeof custom[t.key]?.view === 'boolean' ? custom[t.key].view : legacyAllowed,
+      create: typeof custom[t.key]?.create === 'boolean' ? custom[t.key].create : (legacyAllowed && base[t.key].create),
+      edit: typeof custom[t.key]?.edit === 'boolean' ? custom[t.key].edit : (legacyAllowed && base[t.key].edit),
+      delete: typeof custom[t.key]?.delete === 'boolean' ? custom[t.key].delete : (legacyAllowed && base[t.key].delete)
+    };
+  });
+  return merged;
+}
+
+function hasModulePermission(tabKey, action = 'view', user = getCurrentUser()) {
+  if (!user) return false;
+  if (user.role === 'Superadmin') return true;
+  const perms = getUserModulePermissions(user);
+  return Boolean(perms[tabKey]?.[action]);
+}
+
 function canAccessTab(tabName) {
-  const u = getCurrentUser();
-  if (!u) return false;
-  if (u.role === 'Superadmin') return true;
-  return getUserAllowedTabs(u).includes(tabName);
+  return hasModulePermission(tabName, 'view');
 }
 
 function canManageAccounts() {
-  return canAccessTab('akun') || canAccessTab('pengaturan') || isAdminUser();
+  const u = getCurrentUser();
+  if (!u) return false;
+  if (u.role === 'Superadmin') return true;
+  if (u.role === 'Admin') return Boolean(u.canManagePermissions);
+  return false;
 }
 
 function enforceRbacMenuVisibility() {
@@ -322,10 +372,15 @@ function applyGlobalTheme() {
   }
 
   const t = db.theme || THEME_PRESETS.lavender;
+  const primary = t.primary || '#7C3AED';
+  const secondary = t.secondary || '#6366F1';
+  const accent = t.accent || '#D97706';
   const root = document.documentElement.style;
-  root.setProperty('--color-primary', t.primary || '#7C3AED');
-  root.setProperty('--color-secondary', t.secondary || '#6366F1');
-  root.setProperty('--color-accent', t.accent || '#D97706');
+  root.setProperty('--color-primary', primary);
+  root.setProperty('--color-secondary', secondary);
+  root.setProperty('--color-accent', accent);
+  root.setProperty('--color-border', db.darkMode ? `color-mix(in srgb, ${primary} 35%, transparent)` : `color-mix(in srgb, ${primary} 24%, #E2E8F0)`);
+  root.setProperty('--color-background', db.darkMode ? '#0F0D1D' : `color-mix(in srgb, ${primary} 6%, #F8FAFC)`);
 
   const pPicker = document.getElementById('theme-primary-picker');
   const pHex = document.getElementById('theme-primary-hex');
@@ -345,8 +400,7 @@ function applyThemePreset(presetKey) {
   const preset = THEME_PRESETS[presetKey] || THEME_PRESETS.lavender;
   db.theme = { ...db.theme, ...preset, preset: presetKey };
   applyGlobalTheme();
-  if (getCurrentActiveTabName() === 'dashboard') renderDashboard();
-  if (getCurrentActiveTabName() === 'data') calculatePaperImposition();
+  if (getCurrentUser()) manualRefreshAll(null, true);
 }
 
 function syncColorHex(key, val) {
@@ -354,6 +408,7 @@ function syncColorHex(key, val) {
   const hexInp = document.getElementById(`theme-${key}-hex`);
   if (hexInp) hexInp.value = val;
   applyGlobalTheme();
+  if (getCurrentActiveTabName() === 'dashboard') renderDashboard();
 }
 
 function syncColorPicker(key, val) {
@@ -362,6 +417,7 @@ function syncColorPicker(key, val) {
     const pk = document.getElementById(`theme-${key}-picker`);
     if (pk) pk.value = val;
     applyGlobalTheme();
+    if (getCurrentActiveTabName() === 'dashboard') renderDashboard();
   }
 }
 
@@ -1207,10 +1263,12 @@ function renderPosCatalog() {
 function addProductToPos(productId) {
   const prod = db.products.find(p => p.id === productId);
   if (!prod) return;
+  const minQty = Math.max(1, Number(prod.minOrderQty || 1));
   const draft = getActivePosDraft();
   const existing = draft.items.find(it => it.productId === productId);
   if (existing) {
     existing.qty = Number(existing.qty || 0) + 1;
+    existing.minOrderQty = minQty;
   } else {
     draft.items.push({
       productId: prod.id,
@@ -1218,7 +1276,8 @@ function addProductToPos(productId) {
       name: prod.name,
       price: Number(prod.price || 0), // Harga transaksi bisa diedit manual tanpa mengubah harga dasar produk
       discountItem: 0,
-      qty: 1,
+      qty: minQty,
+      minOrderQty: minQty,
       unit: prod.unit,
       note: '',
       isService: Boolean(prod.isService)
@@ -1247,15 +1306,31 @@ function addCustomManualItemToPos() {
   renderPosTotals();
 }
 
+function getItemMinOrderQty(item) {
+  if (!item) return 1;
+  if (item.productId) {
+    const prod = db.products.find(p => p.id === item.productId);
+    if (prod) return Math.max(1, Number(prod.minOrderQty || 1));
+  }
+  return Math.max(1, Number(item.minOrderQty || 1));
+}
+
 function updatePosCartItem(idx, field, value) {
   const draft = getActivePosDraft();
   const item = draft.items[idx];
   if (!item) return;
-  if (field === 'qty') item.qty = Math.max(0.1, Number(value) || 1);
-  else if (field === 'price') item.price = Math.max(0, Number(value) || 0);
+  if (field === 'qty') {
+    const nextQty = Math.max(0.1, Number(value) || 0);
+    item.qty = nextQty;
+    const minQty = getItemMinOrderQty(item);
+    if (nextQty < minQty) {
+      showPopup('Belum Memenuhi Minimal Pembelian', `Minimal pembelian untuk ${item.name} adalah ${minQty} ${item.unit || 'Pcs'}.`, 'warning');
+    }
+  } else if (field === 'price') item.price = Math.max(0, Number(value) || 0);
   else if (field === 'discountItem') item.discountItem = Math.max(0, Number(value) || 0);
   else item[field] = value;
   saveDatabase();
+  renderPosCartItems();
   renderPosTotals();
 }
 
@@ -1264,8 +1339,15 @@ function changePosItemQty(idx, delta) {
   const item = draft.items[idx];
   if (!item) return;
   const next = Number(item.qty || 0) + delta;
-  if (next <= 0) draft.items.splice(idx, 1);
-  else item.qty = next;
+  if (next <= 0) {
+    draft.items.splice(idx, 1);
+  } else {
+    item.qty = next;
+    const minQty = getItemMinOrderQty(item);
+    if (next < minQty) {
+      showPopup('Belum Memenuhi Minimal Pembelian', `Minimal pembelian untuk ${item.name} adalah ${minQty} ${item.unit || 'Pcs'}.`, 'warning');
+    }
+  }
   saveDatabase();
   renderPosCartItems();
   renderPosTotals();
@@ -1286,12 +1368,16 @@ function renderPosCartItems() {
     container.innerHTML = `<div class="p-4 rounded-xl border border-dashed text-center text-xs opacity-65" style="border-color: var(--color-border);">Belum ada item. Pilih produk di katalog atau klik + Item / Jasa Baru.</div>`;
     return;
   }
-  container.innerHTML = draft.items.map((it, idx) => `
-    <div class="p-2.5 rounded-xl border space-y-2 text-xs" style="border-color: var(--color-border);">
+  container.innerHTML = draft.items.map((it, idx) => {
+    const minQty = getItemMinOrderQty(it);
+    const belowMin = Number(it.qty || 0) < minQty;
+    return `
+    <div class="p-2.5 rounded-xl border space-y-2 text-xs ${belowMin ? 'border-rose-500 bg-rose-500/5' : ''}" style="${belowMin ? '' : 'border-color: var(--color-border);'}">
       <div class="flex items-center justify-between gap-2">
         <input type="text" value="${it.name}" onchange="updatePosCartItem(${idx}, 'name', this.value)" class="flex-1 font-bold bg-transparent border-b border-transparent focus:border-current outline-none" />
         <button type="button" onclick="removePosItem(${idx})" title="Hapus Item" class="text-rose-500 hover:text-rose-700 p-1"><i class="fa-solid fa-trash-can"></i></button>
       </div>
+      ${belowMin ? `<div class="text-[11px] font-bold text-rose-600"><i class="fa-solid fa-triangle-exclamation mr-1"></i>Minimal pembelian ${minQty} ${it.unit || 'Pcs'}</div>` : (minQty > 1 ? `<div class="text-[10px] opacity-65">Min. pembelian: ${minQty} ${it.unit || 'Pcs'}</div>` : '')}
       <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 items-center">
         <div>
           <span class="text-[10px] opacity-70 block">Harga Manual</span>
@@ -1303,13 +1389,14 @@ function renderPosCartItems() {
         </div>
         <div class="flex items-center justify-end gap-1 col-span-2 sm:col-span-1">
           <button type="button" onclick="changePosItemQty(${idx}, -1)" class="w-6 h-6 rounded-lg border font-black" style="border-color: var(--color-border);">-</button>
-          <input type="number" step="any" value="${it.qty}" oninput="updatePosCartItem(${idx}, 'qty', this.value)" class="w-12 text-center py-1 rounded-lg bg-white/80 dark:bg-slate-900/80 border font-black outline-none" style="border-color: var(--color-border);" />
+          <input type="number" step="any" value="${it.qty}" onchange="updatePosCartItem(${idx}, 'qty', this.value)" class="w-12 text-center py-1 rounded-lg bg-white/80 dark:bg-slate-900/80 border font-black outline-none" style="border-color: var(--color-border);" />
           <button type="button" onclick="changePosItemQty(${idx}, 1)" class="w-6 h-6 rounded-lg border font-black" style="border-color: var(--color-border);">+</button>
         </div>
       </div>
       <input type="text" value="${it.note || ''}" oninput="updatePosCartItem(${idx}, 'note', this.value)" placeholder="Catatan item (opsional)..." class="w-full px-2 py-1 rounded-lg bg-white/60 dark:bg-slate-900/60 border text-[11px] outline-none" style="border-color: var(--color-border);" />
     </div>
-  `).join('');
+  `;
+  }).join('');
 }
 
 function syncPosDraftFromInputs() {
@@ -1443,6 +1530,18 @@ function submitPosOrder() {
       cust.wa = draft.customerWa.trim();
     }
 
+    if (!hasModulePermission('penjualan', 'create')) {
+      showPopup('Akses Ditolak', 'Anda tidak memiliki izin membuat transaksi penjualan.', 'error');
+      return;
+    }
+    // Validasi minimum pembelian produk sebelum checkout
+    for (const it of draft.items) {
+      const minQty = getItemMinOrderQty(it);
+      if (Number(it.qty || 0) < minQty) {
+        showPopup('Minimal Pembelian Belum Terpenuhi', `Minimal pembelian untuk ${it.name} adalah ${minQty} ${it.unit || 'Pcs'} (saat ini ${it.qty}).`, 'error');
+        return;
+      }
+    }
     // Validasi stok terlebih dahulu agar stok tidak menjadi negatif tanpa izin
     for (const it of draft.items) {
       if (it.productId && !it.isService) {
@@ -2172,6 +2271,23 @@ function setReceiptFormat(fmt) {
     <div class="pt-1 text-[10px] text-center text-slate-600">${db.store.footerNote || ''}</div>
   `;
 
+  const bankBox = document.getElementById('rec-bank-accounts');
+  if (bankBox) {
+    const activeBanks = (db.store.bankAccounts || []).filter(b => b.active !== false);
+    if (activeBanks.length > 0) {
+      bankBox.classList.remove('hidden');
+      bankBox.innerHTML = `<div class="font-bold text-slate-700">Rekening Pembayaran:</div>` + activeBanks.map(b =>
+        `<div>${b.bankName}: <strong>${b.accountNumber}</strong> a.n ${b.accountHolder}</div>`
+      ).join('');
+    } else if (db.store.bankInfo) {
+      bankBox.classList.remove('hidden');
+      bankBox.innerHTML = `<div class="font-bold text-slate-700">Info Bayar: ${db.store.bankInfo}</div>`;
+    } else {
+      bankBox.classList.add('hidden');
+      bankBox.innerHTML = '';
+    }
+  }
+
   document.getElementById('rec-stamp-box').innerHTML = `
     <span class="inline-block px-3 py-1 rounded border-2 font-black text-xs ${isLunas ? 'border-emerald-700 text-emerald-700' : 'border-rose-700 text-rose-700'}">
       ${ord.status === 'Dibatalkan' ? 'DIBATALKAN' : (isLunas ? 'LUNAS' : 'BELUM LUNAS')}
@@ -2179,7 +2295,13 @@ function setReceiptFormat(fmt) {
   `;
 }
 
-function printSingleReceipt() {
+function saveAndPrintSingleReceipt() {
+  const ord = db.orders.find(o => o.id === activeReceiptOrderId);
+  if (ord) {
+    ord.history = ord.history || [];
+    ord.history.push(`${new Date().toLocaleString('id-ID')}: Invoice disimpan/dicetak`);
+    saveDatabase();
+  }
   const box = document.getElementById('receipt-capture-box');
   const pa = document.getElementById('print-area');
   pa.innerHTML = box.outerHTML;
@@ -2188,23 +2310,109 @@ function printSingleReceipt() {
   setTimeout(() => { pa.classList.add('hidden'); pa.innerHTML = ''; }, 500);
 }
 
-async function sendSingleReceiptToWa() {
+function toggleWaSharePanel(forceState) {
+  const panel = document.getElementById('wa-share-panel');
+  if (!panel) return;
+  const show = typeof forceState === 'boolean' ? forceState : panel.classList.contains('hidden');
+  panel.classList.toggle('hidden', !show);
+  const copyBtn = document.getElementById('wa-copy-pdf-btn');
+  if (copyBtn) {
+    const canCopyClipboard = Boolean(navigator.clipboard && window.ClipboardItem);
+    copyBtn.classList.toggle('hidden', !canCopyClipboard);
+  }
+}
+
+async function generateReceiptPdfBlob() {
+  const ord = db.orders.find(o => o.id === activeReceiptOrderId);
+  const box = document.getElementById('receipt-capture-box');
+  if (!ord || !box) return null;
+  const canvas = await html2canvas(box, { scale: 2, backgroundColor: '#ffffff' });
+  const imgData = canvas.toDataURL('image/png');
+  const jsPDFClass = window.jspdf?.jsPDF;
+  if (!jsPDFClass) return null;
+  const pdfWidth = 80;
+  const pdfHeight = Math.max(100, (canvas.height * pdfWidth) / canvas.width);
+  const pdf = new jsPDFClass({ orientation: 'p', unit: 'mm', format: [pdfWidth, pdfHeight] });
+  pdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, pdfHeight);
+  return { blob: pdf.output('blob'), filename: `Invoice-${ord.orderNo}.pdf`, ord };
+}
+
+async function copyReceiptPdfToClipboard() {
+  try {
+    const res = await generateReceiptPdfBlob();
+    if (!res) return showPopup('Gagal Membuat PDF', 'Library PDF belum siap.', 'error');
+    if (navigator.clipboard && window.ClipboardItem) {
+      try {
+        await navigator.clipboard.write([new ClipboardItem({ 'application/pdf': res.blob })]);
+        showPopup('PDF Disalin ke Clipboard', 'Silakan tempel (Ctrl+V) di WhatsApp. Tidak ada transaksi baru yang dibuat.', 'success');
+        return;
+      } catch (pdfClipErr) {
+        // Fallback: browser tidak mendukung MIME application/pdf di ClipboardItem, unduh PDF otomatis
+        const url = URL.createObjectURL(res.blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = res.filename;
+        a.click();
+        URL.revokeObjectURL(url);
+        showPopup('Browser Tidak Mendukung Copy PDF', 'File PDF otomatis diunduh agar bisa dilampirkan manual di WhatsApp.', 'info');
+        return;
+      }
+    }
+    downloadReceiptPdf();
+  } catch (e) {
+    showPopup('Gagal Memproses PDF', e.message || 'Terjadi kesalahan.', 'error');
+  }
+}
+
+async function downloadReceiptPdf() {
+  try {
+    const res = await generateReceiptPdfBlob();
+    if (!res) return showPopup('Gagal Membuat PDF', 'Library PDF belum siap.', 'error');
+    const url = URL.createObjectURL(res.blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = res.filename;
+    a.click();
+    URL.revokeObjectURL(url);
+    showPopup('PDF Diunduh', `${res.filename} siap dilampirkan ke WhatsApp (tanpa mengubah transaksi).`, 'success');
+  } catch (e) {
+    showPopup('Gagal Unduh PDF', e.message || 'Terjadi kesalahan.', 'error');
+  }
+}
+
+function buildReceiptWaText(ord) {
+  const activeBanks = (db.store.bankAccounts || []).filter(b => b.active !== false);
+  const bankLines = activeBanks.length
+    ? '\n\nRekening Pembayaran:\n' + activeBanks.map(b => `- ${b.bankName}: ${b.accountNumber} a.n ${b.accountHolder}`).join('\n')
+    : '';
+  return `Halo ${ord.customerName},\nBerikut informasi invoice pesanan *${ord.orderNo}* dari *${db.store.name}*:\nTotal: ${formatRupiah(ord.total)}\nDibayar: ${formatRupiah(ord.paid)}\nSisa Tagihan: ${formatRupiah(ord.remaining)}\nStatus: ${Number(ord.remaining || 0) <= 0 ? 'LUNAS' : 'BELUM LUNAS'}${bankLines}`;
+}
+
+async function copyReceiptTextInfo() {
   const ord = db.orders.find(o => o.id === activeReceiptOrderId);
   if (!ord) return;
-  const box = document.getElementById('receipt-capture-box');
+  const text = buildReceiptWaText(ord);
   try {
-    const canvas = await html2canvas(box, { scale: 2, backgroundColor: '#ffffff' });
-    const link = document.createElement('a');
-    link.download = `Nota-${ord.orderNo}.png`;
-    link.href = canvas.toDataURL('image/png');
-    link.click();
-  } catch (e) {}
+    await navigator.clipboard.writeText(text);
+  } catch (e) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); } catch (err) {}
+    ta.remove();
+  }
+  showPopup('Teks Invoice Disalin', 'Informasi invoice disalin ke clipboard.', 'success');
+}
 
+function openWhatsAppForReceipt() {
+  const ord = db.orders.find(o => o.id === activeReceiptOrderId);
+  if (!ord) return;
   const cleanWa = String(ord.customerWa || '').replace(/[^0-9]/g, '');
   const waTarget = cleanWa.startsWith('0') ? '62' + cleanWa.slice(1) : cleanWa;
-  const text = encodeURIComponent(`Halo ${ord.customerName}, nota pesanan *${ord.orderNo}* dari *${db.store.name}* (Total: ${formatRupiah(ord.total)}, Sisa: ${formatRupiah(ord.remaining)}).`);
-  if (waTarget) window.open(`https://wa.me/${waTarget}?text=${text}`, '_blank');
-  showPopup('Nota PNG Disiapkan', 'Gambar nota diunduh; pengiriman ke WA dibuka di tab baru.', 'info');
+  const text = encodeURIComponent(buildReceiptWaText(ord));
+  const url = waTarget ? `https://wa.me/${waTarget}?text=${text}` : `https://wa.me/?text=${text}`;
+  window.open(url, '_blank');
 }
 
 // =========================================================================
@@ -2272,15 +2480,44 @@ function renderSalesReportTable() {
 
   const tbody = document.getElementById('sales-report-table-body');
   if (pageItems.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="8" class="p-6 text-center opacity-60">Tidak ada data penjualan sesuai filter.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="11" class="p-6 text-center opacity-60">Tidak ada data penjualan sesuai filter.</td></tr>`;
   } else {
     tbody.innerHTML = pageItems.map(o => {
-      const itemStr = (o.items || []).map(it => `${it.name} (${it.qty}x @${formatRupiah(it.price)})`).join(', ');
+      const items = o.items || [];
+      const itemStr = items.map(it => `${it.name} (${it.qty} ${it.unit || 'Pcs'})`).join('<br/>');
+      const modalLines = items.map(it => {
+        const qty = Math.max(1, Number(it.qty || 1));
+        const unitCost = typeof it.unitCost === 'number'
+          ? it.unitCost
+          : (typeof it.totalCost === 'number' ? Math.round(it.totalCost / qty) : Number(db.products.find(p => p.id === it.productId)?.cost || 0));
+        return formatRupiah(unitCost);
+      }).join('<br/>');
+      const jualLines = items.map(it => {
+        const qty = Math.max(1, Number(it.qty || 1));
+        const unitSell = Math.max(0, Number(it.price || 0) - Math.round(Number(it.discountItem || 0) / qty));
+        return formatRupiah(unitSell);
+      }).join('<br/>');
+      const profitLines = items.map(it => {
+        const qty = Math.max(1, Number(it.qty || 1));
+        const unitCost = typeof it.unitCost === 'number'
+          ? it.unitCost
+          : (typeof it.totalCost === 'number' ? Math.round(it.totalCost / qty) : Number(db.products.find(p => p.id === it.productId)?.cost || 0));
+        const unitSell = Math.max(0, Number(it.price || 0) - Math.round(Number(it.discountItem || 0) / qty));
+        const unitProfit = unitSell - unitCost;
+        const totalItemProfit = Math.round(unitProfit * Number(it.qty || 1));
+        return qty > 1
+          ? `<span>${formatRupiah(unitProfit)}</span> <span class="text-[10px] opacity-75">(Tot: ${formatRupiah(totalItemProfit)})</span>`
+          : formatRupiah(totalItemProfit);
+      }).join('<br/>');
+
       return `
         <tr>
           <td class="p-2.5"><div class="font-mono font-bold">${o.orderNo}</div><div class="text-[10px] opacity-70">${o.date} ${o.time || ''}</div></td>
           <td class="p-2.5"><div class="font-bold">${o.customerName}</div><div class="text-[10px] opacity-70">Kasir: ${o.cashierName || '-'}</div></td>
           <td class="p-2.5 max-w-xs">${itemStr}</td>
+          <td class="p-2.5 text-right font-semibold text-amber-700 dark:text-amber-300">${modalLines}</td>
+          <td class="p-2.5 text-right font-semibold">${jualLines}</td>
+          <td class="p-2.5 text-right font-black text-emerald-600 dark:text-emerald-400">${profitLines}</td>
           <td class="p-2.5 text-right font-black">${formatRupiah(o.total)}</td>
           <td class="p-2.5 text-right text-emerald-600 font-bold">${formatRupiah(o.paid)}</td>
           <td class="p-2.5 text-right text-rose-600 font-bold">${formatRupiah(o.remaining)}</td>
@@ -2482,6 +2719,7 @@ function saveProductForm(e) {
   const category = document.getElementById('prod-category').value;
   const stock = isService ? 0 : Math.max(0, Number(document.getElementById('prod-stock').value) || 0);
   const minStock = Math.max(0, Number(document.getElementById('prod-min-stock').value) || 15);
+  const minOrderQty = Math.max(1, Number(document.getElementById('prod-min-order')?.value) || 1);
   const desc = document.getElementById('prod-desc').value.trim();
   const image = document.getElementById('prod-image-data').value || 'https://placehold.co/120x120/7C3AED/FFFFFF?text=GG';
   const today = todayIsoDate();
@@ -2491,6 +2729,10 @@ function saveProductForm(e) {
   const nowIso = new Date().toISOString();
 
   if (editId) {
+    if (!hasModulePermission('produk', 'edit')) {
+      showPopup('Akses Ditolak', 'Anda tidak memiliki izin mengubah produk.', 'error');
+      return;
+    }
     const prod = db.products.find(p => p.id === editId);
     if (prod) {
       const prevStock = Number(prod.stock || 0);
@@ -2515,6 +2757,7 @@ function saveProductForm(e) {
       prod.category = category;
       prod.stock = stock;
       prod.minStock = minStock;
+      prod.minOrderQty = minOrderQty;
       prod.desc = desc;
       prod.image = image;
 
@@ -2532,6 +2775,10 @@ function saveProductForm(e) {
       logActivity('Edit Produk', `Produk ${name} (${code}) diperbarui`);
     }
   } else {
+    if (!hasModulePermission('produk', 'create')) {
+      showPopup('Akses Ditolak', 'Anda tidak memiliki izin menambah produk.', 'error');
+      return;
+    }
     const newProdId = 'prod-' + Date.now();
     db.products.unshift({
       id: newProdId,
@@ -2552,6 +2799,7 @@ function saveProductForm(e) {
       category,
       stock,
       minStock,
+      minOrderQty,
       desc,
       image
     });
@@ -2606,6 +2854,7 @@ function editProduct(id) {
   document.getElementById('prod-category').value = p.category;
   document.getElementById('prod-stock').value = p.stock;
   document.getElementById('prod-min-stock').value = p.minStock ?? 15;
+  if (document.getElementById('prod-min-order')) document.getElementById('prod-min-order').value = p.minOrderQty ?? 1;
   document.getElementById('prod-desc').value = p.desc || '';
   document.getElementById('prod-image-data').value = p.image || '';
   document.getElementById('prod-image-preview').src = p.image || 'https://placehold.co/110x110/7C3AED/FFFFFF?text=Produk';
@@ -2622,8 +2871,8 @@ function editProduct(id) {
 }
 
 function deleteProduct(id) {
-  if (!canAccessTab('produk') || !hasActionPermission('deleteData')) {
-    showPopup('Akses Ditolak', 'Akun Anda tidak memiliki akses untuk menghapus produk.', 'error');
+  if (!canAccessTab('produk') || !hasModulePermission('produk', 'delete')) {
+    showPopup('Akses Ditolak', 'Akun Anda tidak memiliki izin untuk menghapus produk.', 'error');
     return;
   }
   const p = db.products.find(x => x.id === id);
@@ -3328,7 +3577,11 @@ function resetKulakanForm() {
 
 function saveSupplierForm(e) {
   e.preventDefault();
-  if (!canAccessTab('supplier')) return;
+  const isEdit = Boolean(id);
+  if (!canAccessTab('supplier') || !hasModulePermission('supplier', isEdit ? 'edit' : 'create')) {
+    showPopup('Akses Ditolak', 'Anda tidak memiliki izin mengelola supplier.', 'error');
+    return;
+  }
   const id = document.getElementById('sup-edit-id').value;
   const name = document.getElementById('sup-name').value.trim();
   const wa = document.getElementById('sup-wa').value.trim();
@@ -3359,8 +3612,8 @@ function editSupplier(id) {
 }
 
 function deleteSupplier(id) {
-  if (!canAccessTab('supplier') || !hasActionPermission('deleteData')) {
-    showPopup('Akses Ditolak', 'Akun Anda tidak memiliki akses menghapus supplier.', 'error');
+  if (!canAccessTab('supplier') || !hasModulePermission('supplier', 'delete')) {
+    showPopup('Akses Ditolak', 'Akun Anda tidak memiliki izin menghapus supplier.', 'error');
     return;
   }
   db.suppliers = db.suppliers.filter(x => x.id !== id);
@@ -3407,7 +3660,11 @@ function payAllDebtForSupplier(supplierName) {
 }
 
 function renderSuppliersTable() {
-  if (!canAccessTab('supplier')) return;
+  const isEdit = Boolean(id);
+  if (!canAccessTab('supplier') || !hasModulePermission('supplier', isEdit ? 'edit' : 'create')) {
+    showPopup('Akses Ditolak', 'Anda tidak memiliki izin mengelola supplier.', 'error');
+    return;
+  }
   const q = (document.getElementById('sup-search-input')?.value || '').trim().toLowerCase();
   const filtered = db.suppliers.filter(s => !q || s.name.toLowerCase().includes(q) || String(s.note || '').toLowerCase().includes(q));
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
@@ -3454,7 +3711,11 @@ function renderSuppliersTable() {
 
 function saveSupplierProductForm(e) {
   e.preventDefault();
-  if (!canAccessTab('supplier')) return;
+  const isEdit = Boolean(id);
+  if (!canAccessTab('supplier') || !hasModulePermission('supplier', isEdit ? 'edit' : 'create')) {
+    showPopup('Akses Ditolak', 'Anda tidak memiliki izin mengelola supplier.', 'error');
+    return;
+  }
   const editId = document.getElementById('sp-edit-id').value;
   const supplierId = document.getElementById('sp-supplier-select').value;
   const productId = document.getElementById('sp-product-select').value;
@@ -3711,8 +3972,11 @@ function resetFinanceDateFilter() {
 
 function saveExpenseForm(e) {
   e.preventDefault();
-  if (!canAccessTab('laporan')) return;
   const editId = document.getElementById('exp-edit-id').value;
+  if (!canAccessTab('laporan') || !hasModulePermission('laporan', editId ? 'edit' : 'create')) {
+    showPopup('Akses Ditolak', 'Anda tidak memiliki izin mencatat/mengubah transaksi kas.', 'error');
+    return;
+  }
   const type = document.getElementById('exp-type').value;
   const flow = syncExpenseFlowByType();
   const date = document.getElementById('exp-date').value || todayIsoDate();
@@ -3906,7 +4170,10 @@ function editFinanceRow(id) {
 }
 
 function deleteFinanceRow(id) {
-  if (!canAccessTab('laporan') || !hasActionPermission('deleteData')) return;
+  if (!canAccessTab('laporan') || !hasModulePermission('laporan', 'delete')) {
+    showPopup('Akses Ditolak', 'Anda tidak memiliki izin menghapus transaksi keuangan.', 'error');
+    return;
+  }
   const f = db.finance.find(x => x.id === id);
   if (!f) return;
 
@@ -4531,7 +4798,7 @@ function renderAiTopicsView() {
 // =========================================================================
 // 13 & 14. MANAJEMEN AKUN, HAK AKSES (TOMBOL AKSES) & PENGATURAN
 // =========================================================================
-let aclDraftState = { userId: null, tabs: [], actions: {} };
+let aclDraftState = { userId: null, tabs: [], actions: {}, permissions: {}, canManagePermissions: false };
 
 function renderUserRowHtml(u, prefix = 'acc') {
   const isSelf = u.id === db.loggedInUserId;
@@ -4599,13 +4866,18 @@ function renderAccountsPage() {
 }
 
 function openAccessControlModal(userId) {
-  if (!canManageAccounts()) return;
+  if (!canManageAccounts()) {
+    showPopup('Akses Ditolak', 'Hanya Superadmin atau Admin yang diberi izin yang dapat mengatur hak akses.', 'error');
+    return;
+  }
   const u = db.users.find(x => x.id === userId);
   if (!u) return;
 
   aclDraftState = {
     userId: u.id,
     tabs: [...getUserAllowedTabs(u)],
+    permissions: JSON.parse(JSON.stringify(getUserModulePermissions(u))),
+    canManagePermissions: Boolean(u.canManagePermissions),
     actions: {
       cancelOrder: hasActionPermission('cancelOrder', u),
       deleteData: hasActionPermission('deleteData', u),
@@ -4617,7 +4889,7 @@ function openAccessControlModal(userId) {
   document.getElementById('acl-user-title').textContent = `Hak Akses: ${u.fullname} (@${u.username})`;
   document.getElementById('acl-user-subtitle').textContent = u.role === 'Superadmin'
     ? 'Akun Superadmin selalu memiliki akses penuh ke seluruh menu dan aksi.'
-    : `Role: ${u.role} • Klik tombol di bawah untuk mengatur akses menu dan aksi.`;
+    : `Role: ${u.role} • Atur izin Lihat, Tambah, Ubah, Hapus per menu.`;
 
   const saveBtn = document.getElementById('acl-save-btn');
   if (saveBtn) saveBtn.disabled = u.role === 'Superadmin';
@@ -4629,18 +4901,34 @@ function openAccessControlModal(userId) {
 function renderAccessControlGrid() {
   const u = db.users.find(x => x.id === aclDraftState.userId);
   const lockedFull = u?.role === 'Superadmin';
+  const currentActor = getCurrentUser();
+  const actorIsSuper = currentActor?.role === 'Superadmin';
 
-  const tabsGrid = document.getElementById('acl-tabs-grid');
-  if (tabsGrid) {
-    tabsGrid.innerHTML = ALL_APP_TABS.map(t => {
-      const enabled = lockedFull || aclDraftState.tabs.includes(t.key);
+  const matrixBody = document.getElementById('acl-matrix-body');
+  if (matrixBody) {
+    matrixBody.innerHTML = ALL_APP_TABS.map(t => {
+      const p = lockedFull
+        ? { view: true, create: true, edit: true, delete: true }
+        : (aclDraftState.permissions[t.key] || { view: false, create: false, edit: false, delete: false });
       return `
-        <button type="button" ${lockedFull ? 'disabled' : ''} onclick="toggleAclTab('${t.key}')" class="p-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition ${enabled ? 'bg-emerald-600 text-white border-emerald-500 shadow-xs' : 'bg-white/60 dark:bg-slate-900/60 opacity-70 hover:opacity-100'}" style="${enabled ? '' : 'border-color: var(--color-border);'}">
-          <span class="flex items-center gap-2 font-bold truncate"><i class="fa-solid ${t.icon} w-4 text-center"></i><span class="truncate">${t.label}</span></span>
-          <i class="fa-solid ${enabled ? 'fa-circle-check' : 'fa-lock'} text-xs shrink-0"></i>
-        </button>
+        <tr>
+          <td class="p-2 font-bold"><i class="fa-solid ${t.icon} w-4 text-center mr-1" style="color: var(--color-primary);"></i>${t.label}</td>
+          ${['view', 'create', 'edit', 'delete'].map(act => `
+            <td class="p-2 text-center">
+              <input type="checkbox" ${p[act] ? 'checked' : ''} ${lockedFull ? 'disabled' : ''} onchange="toggleAclMatrixPerm('${t.key}', '${act}', this.checked)" class="w-4 h-4 accent-violet-600 cursor-pointer" />
+            </td>
+          `).join('')}
+        </tr>
       `;
     }).join('');
+  }
+
+  const manageWrap = document.getElementById('acl-can-manage-perms-wrap');
+  const manageChk = document.getElementById('acl-can-manage-perms');
+  if (manageWrap && manageChk) {
+    const showManageToggle = u?.role === 'Admin' && actorIsSuper;
+    manageWrap.classList.toggle('hidden', !showManageToggle);
+    manageChk.checked = Boolean(aclDraftState.canManagePermissions);
   }
 
   const actionsGrid = document.getElementById('acl-actions-grid');
@@ -4657,15 +4945,26 @@ function renderAccessControlGrid() {
   }
 }
 
-function toggleAclTab(tabKey) {
+function toggleAclMatrixPerm(tabKey, action, checked) {
   const u = db.users.find(x => x.id === aclDraftState.userId);
   if (!u || u.role === 'Superadmin') return;
-  if (aclDraftState.tabs.includes(tabKey)) {
-    aclDraftState.tabs = aclDraftState.tabs.filter(k => k !== tabKey);
-  } else {
-    aclDraftState.tabs.push(tabKey);
+  aclDraftState.permissions[tabKey] = aclDraftState.permissions[tabKey] || { view: false, create: false, edit: false, delete: false };
+  aclDraftState.permissions[tabKey][action] = Boolean(checked);
+  if (action !== 'view' && checked) {
+    aclDraftState.permissions[tabKey].view = true;
   }
+  if (action === 'view' && !checked) {
+    aclDraftState.permissions[tabKey].create = false;
+    aclDraftState.permissions[tabKey].edit = false;
+    aclDraftState.permissions[tabKey].delete = false;
+  }
+  aclDraftState.tabs = ALL_APP_TABS.filter(t => aclDraftState.permissions[t.key]?.view).map(t => t.key);
   renderAccessControlGrid();
+}
+
+function toggleAclCanManagePerms(checked) {
+  if (getCurrentUser()?.role !== 'Superadmin') return;
+  aclDraftState.canManagePermissions = Boolean(checked);
 }
 
 function toggleAclAction(actionKey) {
@@ -4679,9 +4978,11 @@ function applyAccessPreset(preset) {
   const u = db.users.find(x => x.id === aclDraftState.userId);
   if (!u || u.role === 'Superadmin') return;
   if (preset === 'all' || preset === 'admin') {
+    aclDraftState.permissions = getDefaultModulePermissions('Admin');
     aclDraftState.tabs = getDefaultAllowedTabs('Admin');
     aclDraftState.actions = getDefaultActionPerms('Admin');
   } else {
+    aclDraftState.permissions = getDefaultModulePermissions('Kasir');
     aclDraftState.tabs = getDefaultAllowedTabs('Kasir');
     aclDraftState.actions = getDefaultActionPerms('Kasir');
   }
@@ -4693,14 +4994,20 @@ function saveAccessControlModal() {
   const u = db.users.find(x => x.id === aclDraftState.userId);
   if (!u || u.role === 'Superadmin') return closeModal('access-control-modal');
 
-  u.allowedTabs = [...new Set(aclDraftState.tabs)];
-  if (u.allowedTabs.length === 0) u.allowedTabs = ['dashboard'];
+  u.permissions = JSON.parse(JSON.stringify(aclDraftState.permissions));
+  u.allowedTabs = ALL_APP_TABS.filter(t => u.permissions[t.key]?.view).map(t => t.key);
+  if (u.allowedTabs.length === 0) {
+    u.allowedTabs = ['dashboard'];
+    u.permissions.dashboard = { ...(u.permissions.dashboard || {}), view: true };
+  }
+  if (getCurrentUser()?.role === 'Superadmin' && u.role === 'Admin') {
+    u.canManagePermissions = Boolean(aclDraftState.canManagePermissions);
+  }
   u.actionPerms = { ...aclDraftState.actions };
 
   logActivity('Hak Akses', `Hak akses ${u.fullname} (@${u.username}) diperbarui (${u.allowedTabs.length} menu)`);
   saveDatabase();
   enforceRbacMenuVisibility();
-  renderAccountsPage();
   renderSettingsPage();
   closeModal('access-control-modal');
   showPopup('Hak Akses Disimpan', `Akses untuk ${u.fullname} berhasil diperbarui.`, 'success');
@@ -4720,6 +5027,7 @@ function renderSettingsPage() {
   if (sbUrlEl) sbUrlEl.value = db.supabaseConfig?.url || '';
   if (sbKeyEl) sbKeyEl.value = db.supabaseConfig?.anonKey || '';
   refreshSupabaseAuthStatus();
+  renderStoreBankAccountsList();
 
   // Metode Pembayaran
   const pmList = document.getElementById('settings-payment-methods-list');
@@ -4791,6 +5099,97 @@ function saveStoreProfile(e) {
   saveDatabase();
   applyBrandingIdentity();
   showPopup('Identitas Disimpan', 'Identitas usaha diperbarui di seluruh aplikasi & nota.', 'success');
+}
+
+function renderStoreBankAccountsList() {
+  const listEl = document.getElementById('settings-bank-accounts-list');
+  if (!listEl) return;
+  const accounts = db.store.bankAccounts || [];
+  if (accounts.length === 0) {
+    listEl.innerHTML = `<div class="p-3 rounded-xl border border-dashed text-center opacity-65">Belum ada rekening pembayaran terdaftar.</div>`;
+    return;
+  }
+  listEl.innerHTML = accounts.map(b => `
+    <div class="p-2.5 rounded-xl border flex items-center justify-between gap-2" style="border-color: var(--color-border);">
+      <div class="min-w-0">
+        <div class="font-extrabold">${b.bankName} <span class="font-mono font-bold">${b.accountNumber}</span></div>
+        <div class="text-[10px] opacity-70">a.n ${b.accountHolder}</div>
+      </div>
+      <div class="flex items-center gap-1 shrink-0">
+        <button type="button" onclick="toggleStoreBankAccount('${b.id}')" class="px-2 py-1 rounded-lg text-[10px] font-bold ${b.active !== false ? 'bg-emerald-600 text-white' : 'bg-slate-500/20'}">${b.active !== false ? 'Aktif' : 'Nonaktif'}</button>
+        <button type="button" onclick="editStoreBankAccount('${b.id}')" class="p-1.5 rounded-lg theme-primary-btn"><i class="fa-solid fa-pen"></i></button>
+        <button type="button" onclick="deleteStoreBankAccount('${b.id}')" class="p-1.5 rounded-lg bg-rose-600/15 text-rose-600"><i class="fa-solid fa-trash"></i></button>
+      </div>
+    </div>
+  `).join('');
+}
+
+function saveStoreBankAccount(e) {
+  e.preventDefault();
+  if (!canAccessTab('pengaturan') || !hasModulePermission('pengaturan', 'edit')) return;
+  const editId = document.getElementById('bank-acc-edit-id').value;
+  const bankName = document.getElementById('bank-acc-name').value.trim();
+  const accountNumber = document.getElementById('bank-acc-number').value.trim();
+  const accountHolder = document.getElementById('bank-acc-holder').value.trim();
+  const active = document.getElementById('bank-acc-active').value === '1';
+
+  db.store.bankAccounts = db.store.bankAccounts || [];
+  if (editId) {
+    const b = db.store.bankAccounts.find(x => x.id === editId);
+    if (b) {
+      b.bankName = bankName;
+      b.accountNumber = accountNumber;
+      b.accountHolder = accountHolder;
+      b.active = active;
+    }
+  } else {
+    db.store.bankAccounts.push({
+      id: 'bank-' + Date.now(),
+      bankName,
+      accountNumber,
+      accountHolder,
+      active
+    });
+  }
+  logActivity('Rekening Pembayaran', `${bankName} (${accountNumber}) disimpan`);
+  saveDatabase();
+  resetStoreBankAccountForm();
+  renderStoreBankAccountsList();
+  showPopup('Rekening Disimpan', `${bankName} - ${accountNumber} berhasil disimpan.`, 'success');
+}
+
+function editStoreBankAccount(id) {
+  const b = (db.store.bankAccounts || []).find(x => x.id === id);
+  if (!b) return;
+  document.getElementById('bank-acc-edit-id').value = b.id;
+  document.getElementById('bank-acc-name').value = b.bankName;
+  document.getElementById('bank-acc-number').value = b.accountNumber;
+  document.getElementById('bank-acc-holder').value = b.accountHolder;
+  document.getElementById('bank-acc-active').value = b.active !== false ? '1' : '0';
+}
+
+function toggleStoreBankAccount(id) {
+  if (!canAccessTab('pengaturan') || !hasModulePermission('pengaturan', 'edit')) return;
+  const b = (db.store.bankAccounts || []).find(x => x.id === id);
+  if (!b) return;
+  b.active = b.active === false;
+  saveDatabase();
+  renderStoreBankAccountsList();
+}
+
+function deleteStoreBankAccount(id) {
+  if (!canAccessTab('pengaturan') || !hasModulePermission('pengaturan', 'delete')) return;
+  db.store.bankAccounts = (db.store.bankAccounts || []).filter(x => x.id !== id);
+  saveDatabase();
+  renderStoreBankAccountsList();
+}
+
+function resetStoreBankAccountForm() {
+  document.getElementById('bank-acc-edit-id').value = '';
+  document.getElementById('bank-acc-name').value = '';
+  document.getElementById('bank-acc-number').value = '';
+  document.getElementById('bank-acc-holder').value = '';
+  document.getElementById('bank-acc-active').value = '1';
 }
 
 function savePaymentMethodForm(e) {
