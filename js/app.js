@@ -134,6 +134,8 @@ function getDefaultDatabase() {
     ],
     products: [],
     stockMovements: [],
+    inventoryLayers: [],
+    supplierProducts: [],
     promos: [],
     customers: [],
     suppliers: [],
@@ -174,6 +176,8 @@ function loadDatabase() {
     const merged = {
       ...def,
       ...parsed,
+      inventoryLayers: Array.isArray(parsed.inventoryLayers) ? parsed.inventoryLayers : [],
+      supplierProducts: Array.isArray(parsed.supplierProducts) ? parsed.supplierProducts : [],
       store: { ...def.store, ...(parsed.store || {}) },
       theme: { ...def.theme, ...(parsed.theme || {}) },
       supabaseConfig: {
@@ -1440,12 +1444,33 @@ function submitPosOrder() {
       cust.wa = draft.customerWa.trim();
     }
 
-    // Kurangi stok hanya untuk produk fisik non-jasa
-    draft.items.forEach(it => {
+    // Validasi stok terlebih dahulu agar stok tidak menjadi negatif tanpa izin
+    for (const it of draft.items) {
       if (it.productId && !it.isService) {
         const prod = db.products.find(p => p.id === it.productId);
         if (prod && !prod.isService) {
           const qtyNum = Number(it.qty || 0);
+          const avail = Number(prod.stock || 0);
+          if (qtyNum > avail) {
+            showPopup('Stok Tidak Mencukupi', `Stok ${prod.name} tersisa ${avail} ${prod.unit}, tidak cukup untuk ${qtyNum} ${prod.unit}.`, 'error');
+            return;
+          }
+        }
+      }
+    }
+
+    // Kurangi stok & hitung HPP FIFO untuk produk fisik non-jasa
+    let orderTotalCost = 0;
+    const processedItems = JSON.parse(JSON.stringify(draft.items)).map(it => {
+      const qtyNum = Number(it.qty || 0);
+      let itemCost = 0;
+      let allocations = [];
+      if (it.productId && !it.isService) {
+        const prod = db.products.find(p => p.id === it.productId);
+        if (prod && !prod.isService) {
+          const fifo = consumeInventoryFifo(prod.id, qtyNum, Number(prod.cost || 0));
+          itemCost = fifo.totalCost;
+          allocations = fifo.allocations;
           prod.stock = Math.max(0, Number(prod.stock || 0) - qtyNum);
           db.stockMovements.unshift({
             id: 'sm-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
@@ -1454,10 +1479,15 @@ function submitPosOrder() {
             type: 'Penjualan',
             delta: -qtyNum,
             unit: prod.unit,
-            note: `Penjualan ${prod.name}`
+            note: `Penjualan ${prod.name} (HPP ${formatRupiah(itemCost)})`
           });
         }
       }
+      it.unitCost = qtyNum > 0 ? Math.round(itemCost / qtyNum) : 0;
+      it.totalCost = Math.round(itemCost);
+      it.costAllocations = allocations;
+      orderTotalCost += it.totalCost;
+      return it;
     });
 
     const orderNo = 'GG-' + new Date().toISOString().slice(2, 10).replace(/-/g, '') + '-' + String(Math.floor(100 + Math.random() * 900));
@@ -1471,10 +1501,12 @@ function submitPosOrder() {
       cashierName: user ? user.fullname : 'Kasir',
       customerName,
       customerWa: (draft.customerWa || '-').trim(),
-      items: JSON.parse(JSON.stringify(draft.items)),
+      items: processedItems,
       subtotal,
       discount,
       total: grandTotal,
+      totalCost: Math.round(orderTotalCost),
+      grossProfit: Math.round(grandTotal - orderTotalCost),
       paid: effectivePaid,
       remaining,
       paymentMethod: draft.paymentMethod || 'Tunai',
@@ -1497,6 +1529,21 @@ function submitPosOrder() {
       desc: `Penjualan ${orderNo} (${customerName})`,
       amount: grandTotal
     });
+
+    // Catat HPP Barang Terjual (kategori terpisah, tidak dihitung sebagai Kas Keluar)
+    if (orderTotalCost > 0) {
+      db.finance.unshift({
+        id: 'fin-hpp-' + Date.now(),
+        refNo: orderNo,
+        date: today,
+        type: 'HPP Barang Terjual',
+        flow: 'HPP',
+        method: 'FIFO',
+        affectsProfit: true,
+        desc: `HPP ${orderNo} (${customerName})`,
+        amount: Math.round(orderTotalCost)
+      });
+    }
 
     if (effectivePaid > 0) {
       db.paymentHistory.unshift({
@@ -1675,13 +1722,14 @@ function cancelOrderWithReversal(orderId) {
   ord.status = 'Dibatalkan';
   const today = todayIsoDate();
 
-  // Reversal stok produk fisik non-jasa
+  // Reversal stok produk fisik non-jasa & kembalikan layer FIFO HPP
   (ord.items || []).forEach(it => {
     if (it.productId && !it.isService) {
       const prod = db.products.find(p => p.id === it.productId);
       if (prod && !prod.isService) {
         const qtyNum = Number(it.qty || 0);
         prod.stock = Number(prod.stock || 0) + qtyNum;
+        restoreInventoryFifo(it.costAllocations);
         db.stockMovements.unshift({
           id: 'sm-rev-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
           date: today,
@@ -1694,6 +1742,9 @@ function cancelOrderWithReversal(orderId) {
       }
     }
   });
+
+  // Hapus/balikkan entri Penjualan & HPP Barang Terjual terkait pesanan yang dibatalkan
+  db.finance = db.finance.filter(f => !(f.refNo === ord.orderNo && (f.type === 'Penjualan' || f.type === 'HPP Barang Terjual')));
 
   ord.history = ord.history || [];
   ord.history.push(`${new Date().toLocaleString('id-ID')}: Dibatalkan & reversal stok oleh Admin`);
@@ -2401,8 +2452,9 @@ function saveProductForm(e) {
       logActivity('Edit Produk', `Produk ${name} (${code}) diperbarui`);
     }
   } else {
+    const newProdId = 'prod-' + Date.now();
     db.products.unshift({
-      id: 'prod-' + Date.now(),
+      id: newProdId,
       name,
       code,
       isService,
@@ -2416,6 +2468,19 @@ function saveProductForm(e) {
       image
     });
     if (!isService && stock > 0) {
+      db.inventoryLayers = db.inventoryLayers || [];
+      db.inventoryLayers.push({
+        id: 'layer-init-' + Date.now(),
+        productId: newProdId,
+        kulakanId: null,
+        refNo: 'STOK-AWAL',
+        date: today,
+        supplierName: 'Stok Awal',
+        unitCost: cost,
+        initialQty: stock,
+        remainingQty: stock,
+        createdAt: new Date().toISOString()
+      });
       db.stockMovements.unshift({
         id: 'sm-init-' + Date.now(),
         date: today,
@@ -2785,14 +2850,85 @@ function renderCustomerSubViews() {
 }
 
 // =========================================================================
-// 7 & 8. KULAKAN / PEMBELIAN & SUPPLIER (ADMIN ONLY - SELISIH & REVERSAL)
+// 7 & 8. FIFO HPP, PEMBELIAN BARANG & SUPPLIER + HARGA MODAL
 // =========================================================================
+function consumeInventoryFifo(productId, qtyNeeded, fallbackUnitCost = 0) {
+  db.inventoryLayers = db.inventoryLayers || [];
+  let remaining = Math.max(0, Number(qtyNeeded || 0));
+  let totalCost = 0;
+  const allocations = [];
+
+  const layers = db.inventoryLayers
+    .filter(l => l.productId === productId && Number(l.remainingQty || 0) > 0)
+    .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+
+  for (const layer of layers) {
+    if (remaining <= 0) break;
+    const avail = Number(layer.remainingQty || 0);
+    const take = Math.min(avail, remaining);
+    const unitCost = Number(layer.unitCost || 0);
+    layer.remainingQty = avail - take;
+    remaining -= take;
+    totalCost += take * unitCost;
+    allocations.push({ layerId: layer.id, qty: take, unitCost });
+  }
+
+  if (remaining > 0) {
+    const fbCost = Math.max(0, Number(fallbackUnitCost || 0));
+    totalCost += remaining * fbCost;
+    allocations.push({ layerId: null, qty: remaining, unitCost: fbCost });
+  }
+
+  return { totalCost: Math.round(totalCost), allocations };
+}
+
+function restoreInventoryFifo(allocations) {
+  if (!Array.isArray(allocations) || !db.inventoryLayers) return;
+  allocations.forEach(a => {
+    if (!a.layerId) return;
+    const layer = db.inventoryLayers.find(l => l.id === a.layerId);
+    if (layer) {
+      layer.remainingQty = Number(layer.remainingQty || 0) + Number(a.qty || 0);
+    }
+  });
+}
+
+function getInventoryValueTotal() {
+  db.inventoryLayers = db.inventoryLayers || [];
+  let totalVal = 0;
+  (db.products || []).forEach(p => {
+    if (p.isService) return;
+    const stock = Math.max(0, Number(p.stock || 0));
+    if (stock <= 0) return;
+    const layers = db.inventoryLayers.filter(l => l.productId === p.id && Number(l.remainingQty || 0) > 0);
+    const trackedQty = layers.reduce((s, l) => s + Number(l.remainingQty || 0), 0);
+    const trackedVal = layers.reduce((s, l) => s + Number(l.remainingQty || 0) * Number(l.unitCost || 0), 0);
+    const untrackedQty = Math.max(0, stock - trackedQty);
+    totalVal += trackedVal + untrackedQty * Number(p.cost || 0);
+  });
+  return Math.round(totalVal);
+}
+
+function getKulakanRemainingDebt(k) {
+  if (!k || k.status === 'Dibatalkan') return 0;
+  if (typeof k.remainingDebt === 'number') return Math.max(0, k.remainingDebt);
+  const isUnpaid = k.payType === 'Kredit' || k.payType === 'Belum Lunas';
+  return isUnpaid ? Math.max(0, Number(k.total || 0)) : 0;
+}
+
 function renderKulakanView() {
   if (!canAccessTab('kulakan')) return;
+  const dateInput = document.getElementById('kulakan-date');
+  if (dateInput && !dateInput.value) dateInput.value = todayIsoDate();
+
   const pSel = document.getElementById('kulakan-product-select');
   const sSel = document.getElementById('kulakan-supplier-select');
+  const prevP = pSel.value;
+  const prevS = sSel.value;
   pSel.innerHTML = `<option value="MANUAL">-- Input Produk Manual --</option>` + db.products.map(p => `<option value="${p.id}">${p.name} (Stok: ${p.stock} ${p.unit})</option>`).join('');
   sSel.innerHTML = `<option value="Tanpa Supplier">-- Tanpa Supplier --</option>` + db.suppliers.map(s => `<option value="${s.name}">${s.name}</option>`).join('');
+  if (prevP) pSel.value = prevP;
+  if (prevS) sSel.value = prevS;
 
   const q = (document.getElementById('kulakan-search-input')?.value || '').trim().toLowerCase();
   const filtered = db.kulakan.filter(k =>
@@ -2805,19 +2941,24 @@ function renderKulakanView() {
 
   const tbody = document.getElementById('kulakan-table-body');
   if (pageItems.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="5" class="p-6 text-center opacity-60">Belum ada data pembelian / kulakan.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="5" class="p-6 text-center opacity-60">Belum ada data pembelian barang.</td></tr>`;
   } else {
     tbody.innerHTML = pageItems.map(k => {
       const isCanc = k.status === 'Dibatalkan';
+      const debt = getKulakanRemainingDebt(k);
+      const isPaid = debt <= 0;
+      const statusLabel = isCanc ? 'Dibatalkan' : (isPaid ? `Lunas (${k.payMethod || k.payType || 'Tunai'})` : `Belum Lunas (Utang ${formatRupiah(debt)})`);
+      const unitCostDisp = Number(k.unitCost || (Number(k.qty || 1) > 0 ? Math.round(Number(k.total || 0) / Number(k.qty || 1)) : 0));
       return `
         <tr class="${isCanc ? 'opacity-50' : ''}">
           <td class="p-2.5"><div class="font-mono font-bold">${k.refNo}</div><div class="text-[10px] opacity-65">${k.date}</div></td>
-          <td class="p-2.5"><div class="font-bold">${k.productName}</div><div class="text-[10px] opacity-70">Supplier: ${k.supplierName}</div></td>
+          <td class="p-2.5"><div class="font-bold">${k.productName}</div><div class="text-[10px] opacity-70">Supplier: ${k.supplierName} • @${formatRupiah(unitCostDisp)}</div></td>
           <td class="p-2.5 font-extrabold">${k.qty}</td>
-          <td class="p-2.5"><div class="font-black">${formatRupiah(k.total)}</div><div class="text-[10px] font-bold ${isCanc ? 'text-rose-600' : 'text-emerald-600'}">${isCanc ? 'Dibatalkan' : k.payType}</div></td>
+          <td class="p-2.5"><div class="font-black">${formatRupiah(k.total)}</div><div class="text-[10px] font-bold ${isCanc ? 'text-rose-600' : (isPaid ? 'text-emerald-600' : 'text-amber-600')}">${statusLabel}</div></td>
           <td class="p-2.5 text-center">
             ${!isCanc ? `
               <div class="inline-flex gap-1">
+                ${!isPaid ? `<button type="button" onclick="paySupplierDebt('${k.id}')" title="Lunasi Utang Supplier" class="px-2 py-1 rounded-lg bg-emerald-600 text-white text-[10px] font-bold">Bayar</button>` : ''}
                 <button type="button" onclick="editKulakan('${k.id}')" title="Edit" class="p-1.5 rounded-lg theme-primary-btn"><i class="fa-solid fa-pen"></i></button>
                 <button type="button" onclick="cancelKulakanReversal('${k.id}')" title="Batalkan & Reversal Stok" class="p-1.5 rounded-lg bg-rose-600/15 text-rose-600"><i class="fa-solid fa-ban"></i></button>
               </div>
@@ -2830,26 +2971,50 @@ function renderKulakanView() {
   renderPaginationControls('kulakan-pagination', kulakanPage, totalPages, filtered.length, p => { kulakanPage = p; renderKulakanView(); });
 }
 
+function recalcKulakanTotal() {
+  const qty = Math.max(0, Number(document.getElementById('kulakan-qty')?.value) || 0);
+  const unitCost = Math.max(0, Number(document.getElementById('kulakan-unit-cost')?.value) || 0);
+  const totalEl = document.getElementById('kulakan-total');
+  if (totalEl) totalEl.value = Math.round(qty * unitCost);
+}
+
+function onKulakanSupplierOrProductChange() {
+  const prodVal = document.getElementById('kulakan-product-select')?.value;
+  const supVal = document.getElementById('kulakan-supplier-select')?.value;
+  if (!prodVal || prodVal === 'MANUAL') return;
+  const sp = (db.supplierProducts || []).find(x => x.productId === prodVal && x.supplierName === supVal);
+  const prod = db.products.find(p => p.id === prodVal);
+  const unitCostEl = document.getElementById('kulakan-unit-cost');
+  if (unitCostEl) {
+    unitCostEl.value = sp ? Number(sp.costPrice || 0) : Number(prod?.cost || 0);
+    recalcKulakanTotal();
+  }
+}
+
 function onKulakanProductChange() {
   const val = document.getElementById('kulakan-product-select').value;
   document.getElementById('kulakan-manual-name-wrap').classList.toggle('hidden', val !== 'MANUAL');
+  onKulakanSupplierOrProductChange();
 }
 
 function saveKulakanForm(e) {
   e.preventDefault();
   if (!canAccessTab('kulakan')) return;
   const editId = document.getElementById('kulakan-edit-id').value;
+  const date = document.getElementById('kulakan-date')?.value || todayIsoDate();
   const prodSelVal = document.getElementById('kulakan-product-select').value;
   const manualName = document.getElementById('kulakan-manual-name').value.trim();
   const supplierName = document.getElementById('kulakan-supplier-select').value;
-  const qty = Math.max(1, Number(document.getElementById('kulakan-qty').value) || 1);
-  const total = Math.max(0, Number(document.getElementById('kulakan-total').value) || 0);
+  const qty = Math.max(0.1, Number(document.getElementById('kulakan-qty').value) || 1);
+  const unitCost = Math.max(0, Number(document.getElementById('kulakan-unit-cost').value) || 0);
+  const total = Math.max(0, Number(document.getElementById('kulakan-total').value) || Math.round(qty * unitCost));
   const payType = document.getElementById('kulakan-pay-type').value;
+  const payMethod = document.getElementById('kulakan-pay-method')?.value || 'Tunai';
   const note = document.getElementById('kulakan-note').value.trim();
-  const today = todayIsoDate();
 
   const prodObj = prodSelVal !== 'MANUAL' ? db.products.find(p => p.id === prodSelVal) : null;
   const productName = prodObj ? prodObj.name : (manualName || 'Bahan Cetak');
+  const isPaid = payType === 'Lunas' || payType === 'Tunai';
 
   if (editId) {
     const old = db.kulakan.find(k => k.id === editId);
@@ -2857,14 +3022,13 @@ function saveKulakanForm(e) {
     const oldQty = Number(old.qty || 0);
     const diffQty = qty - oldQty;
 
-    // Sesuaikan stok berdasarkan selisih saja (hindari penambahan ganda)
     if (old.productId && diffQty !== 0) {
       const pOld = db.products.find(p => p.id === old.productId);
       if (pOld && !pOld.isService) {
         pOld.stock = Math.max(0, Number(pOld.stock || 0) + diffQty);
         db.stockMovements.unshift({
           id: 'sm-kdiff-' + Date.now(),
-          date: today,
+          date,
           productName: pOld.name,
           type: 'Edit Pembelian',
           delta: diffQty,
@@ -2874,76 +3038,150 @@ function saveKulakanForm(e) {
       }
     }
 
+    const layer = (db.inventoryLayers || []).find(l => l.kulakanId === old.id);
+    if (layer) {
+      layer.unitCost = unitCost;
+      layer.initialQty = qty;
+      layer.remainingQty = Math.max(0, Number(layer.remainingQty || 0) + diffQty);
+    }
+
+    old.date = date;
     old.productId = prodObj ? prodObj.id : null;
     old.productName = productName;
     old.supplierName = supplierName;
     old.qty = qty;
+    old.unitCost = unitCost;
     old.total = total;
-    old.payType = payType;
+    old.payType = isPaid ? 'Lunas' : 'Belum Lunas';
+    old.payMethod = payMethod;
+    old.paidAmount = isPaid ? total : Number(old.paidAmount || 0);
+    old.remainingDebt = isPaid ? 0 : Math.max(0, total - Number(old.paidAmount || 0));
     old.note = note;
+
+    const finRow = db.finance.find(f => f.refNo === old.refNo && (f.type === 'Pembelian Persediaan' || f.type === 'Pembelian'));
+    if (finRow) {
+      finRow.date = date;
+      finRow.amount = total;
+      finRow.method = payMethod;
+      finRow.desc = `Pembelian Persediaan ${productName} (${supplierName})`;
+    }
     logActivity('Edit Pembelian', `${old.refNo} diperbarui`);
   } else {
     const refNo = 'KUL-' + Date.now().toString().slice(-6);
+    const kulId = 'kul-' + Date.now();
     db.kulakan.unshift({
-      id: 'kul-' + Date.now(),
+      id: kulId,
       refNo,
-      date: today,
+      date,
       productId: prodObj ? prodObj.id : null,
       productName,
       supplierName,
       qty,
+      unitCost,
       total,
-      payType,
+      payType: isPaid ? 'Lunas' : 'Belum Lunas',
+      payMethod,
+      paidAmount: isPaid ? total : 0,
+      remainingDebt: isPaid ? 0 : total,
       note,
       status: 'Aktif'
     });
 
     if (prodObj && !prodObj.isService) {
       prodObj.stock = Number(prodObj.stock || 0) + qty;
+      db.inventoryLayers = db.inventoryLayers || [];
+      db.inventoryLayers.push({
+        id: 'layer-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
+        productId: prodObj.id,
+        kulakanId: kulId,
+        refNo,
+        date,
+        supplierName,
+        unitCost,
+        initialQty: qty,
+        remainingQty: qty,
+        createdAt: new Date().toISOString()
+      });
       db.stockMovements.unshift({
         id: 'sm-kadd-' + Date.now(),
-        date: today,
+        date,
         productName: prodObj.name,
         type: 'Pembelian',
         delta: qty,
         unit: prodObj.unit,
-        note: `Kulakan ${refNo}`
+        note: `Pembelian ${refNo} (@${formatRupiah(unitCost)})`
       });
     }
 
-    if (total > 0) {
+    if (isPaid && total > 0) {
       db.finance.unshift({
         id: 'fin-kul-' + Date.now(),
         refNo,
-        date: today,
-        type: 'Pembelian',
+        date,
+        type: 'Pembelian Persediaan',
         flow: 'Keluar',
-        method: payType,
-        desc: `Pembelian ${productName} (${supplierName})`,
+        method: payMethod,
+        affectsProfit: false,
+        desc: `Pembelian Persediaan ${productName} (${supplierName})`,
         amount: total
       });
     }
-    logActivity('Pembelian Stok', `${refNo} (${productName} x${qty})`);
+    logActivity('Pembelian Barang', `${refNo} (${productName} x${qty} @${formatRupiah(unitCost)})`);
   }
 
   saveDatabase();
   resetKulakanForm();
   renderKulakanView();
   renderProductsTable();
-  showPopup('Pembelian Tersimpan', 'Stok dan data pembelian diperbarui.', 'success');
+  renderSuppliersTable();
+  showPopup('Pembelian Tersimpan', 'Stok, layer HPP FIFO, dan persediaan berhasil diperbarui.', 'success');
+}
+
+function paySupplierDebt(kulakanId) {
+  if (!canAccessTab('kulakan') && !canAccessTab('supplier')) return;
+  const k = db.kulakan.find(x => x.id === kulakanId);
+  if (!k || k.status === 'Dibatalkan') return;
+  const debt = getKulakanRemainingDebt(k);
+  if (debt <= 0) return;
+
+  k.paidAmount = Number(k.total || 0);
+  k.remainingDebt = 0;
+  k.payType = 'Lunas';
+
+  db.finance.unshift({
+    id: 'fin-debt-' + Date.now(),
+    refNo: k.refNo,
+    date: todayIsoDate(),
+    type: 'Pembayaran Utang Supplier',
+    flow: 'Keluar',
+    method: k.payMethod || 'Transfer Bank',
+    affectsProfit: false,
+    desc: `Pelunasan Utang ${k.refNo} (${k.supplierName})`,
+    amount: debt
+  });
+
+  logActivity('Bayar Utang Supplier', `Pelunasan ${k.refNo} ke ${k.supplierName} sebesar ${formatRupiah(debt)}`);
+  saveDatabase();
+  renderKulakanView();
+  renderSuppliersTable();
+  renderReportsView();
+  showPopup('Utang Lunas', `Utang ${k.refNo} sebesar ${formatRupiah(debt)} berhasil dilunasi (tidak mengurangi laba dua kali).`, 'success');
 }
 
 function editKulakan(id) {
   const k = db.kulakan.find(x => x.id === id);
   if (!k) return;
   document.getElementById('kulakan-edit-id').value = k.id;
+  if (document.getElementById('kulakan-date')) document.getElementById('kulakan-date').value = k.date || todayIsoDate();
   document.getElementById('kulakan-product-select').value = k.productId || 'MANUAL';
   onKulakanProductChange();
   document.getElementById('kulakan-manual-name').value = k.productId ? '' : k.productName;
   document.getElementById('kulakan-supplier-select').value = k.supplierName || 'Tanpa Supplier';
   document.getElementById('kulakan-qty').value = k.qty;
+  document.getElementById('kulakan-unit-cost').value = k.unitCost || (Number(k.qty || 1) > 0 ? Math.round(Number(k.total || 0) / Number(k.qty || 1)) : 0);
   document.getElementById('kulakan-total').value = k.total;
-  document.getElementById('kulakan-pay-type').value = k.payType || 'Tunai';
+  document.getElementById('kulakan-pay-type').value = (k.payType === 'Kredit' || k.payType === 'Belum Lunas') ? 'Belum Lunas' : 'Lunas';
+  if (document.getElementById('kulakan-pay-method')) document.getElementById('kulakan-pay-method').value = k.payMethod || 'Tunai';
   document.getElementById('kulakan-note').value = k.note || '';
   document.getElementById('kulakan-form-title').textContent = `Edit Pembelian (${k.refNo})`;
 }
@@ -2953,6 +3191,7 @@ function cancelKulakanReversal(id) {
   const k = db.kulakan.find(x => x.id === id);
   if (!k || k.status === 'Dibatalkan') return;
   k.status = 'Dibatalkan';
+  k.remainingDebt = 0;
   const today = todayIsoDate();
 
   if (k.productId) {
@@ -2960,31 +3199,39 @@ function cancelKulakanReversal(id) {
     if (p && !p.isService) {
       const qtyNum = Number(k.qty || 0);
       p.stock = Math.max(0, Number(p.stock || 0) - qtyNum);
+      db.inventoryLayers = (db.inventoryLayers || []).filter(l => l.kulakanId !== k.id);
       db.stockMovements.unshift({
         id: 'sm-krev-' + Date.now(),
         date: today,
         productName: p.name,
-        type: 'Reversal Batal Kulakan',
+        type: 'Reversal Batal Pembelian',
         delta: -qtyNum,
         unit: p.unit,
         note: `Batal ${k.refNo}`
       });
     }
   }
-  logActivity('Batal Pembelian', `${k.refNo} dibatalkan & stok disesuaikan`);
+  db.finance = db.finance.filter(f => !(f.refNo === k.refNo && (f.type === 'Pembelian Persediaan' || f.type === 'Pembelian' || f.type === 'Pembayaran Utang Supplier')));
+  logActivity('Batal Pembelian', `${k.refNo} dibatalkan, stok & keuangan disesuaikan`);
   saveDatabase();
   renderKulakanView();
   renderProductsTable();
-  showPopup('Pembelian Dibatalkan', `Stok untuk ${k.refNo} telah disesuaikan.`, 'warning');
+  renderSuppliersTable();
+  renderReportsView();
+  showPopup('Pembelian Dibatalkan', `Stok dan catatan keuangan untuk ${k.refNo} telah disesuaikan.`, 'warning');
 }
 
 function resetKulakanForm() {
   document.getElementById('kulakan-edit-id').value = '';
+  if (document.getElementById('kulakan-date')) document.getElementById('kulakan-date').value = todayIsoDate();
   document.getElementById('kulakan-manual-name').value = '';
   document.getElementById('kulakan-qty').value = '1';
+  document.getElementById('kulakan-unit-cost').value = '0';
   document.getElementById('kulakan-total').value = '';
+  document.getElementById('kulakan-pay-type').value = 'Lunas';
+  if (document.getElementById('kulakan-pay-method')) document.getElementById('kulakan-pay-method').value = 'Tunai';
   document.getElementById('kulakan-note').value = '';
-  document.getElementById('kulakan-form-title').textContent = 'Input / Edit Pembelian';
+  document.getElementById('kulakan-form-title').textContent = 'Input / Edit Pembelian Barang';
   onKulakanProductChange();
 }
 
@@ -3038,6 +3285,36 @@ function resetSupplierForm() {
   document.getElementById('sup-note').value = '';
 }
 
+function payAllDebtForSupplier(supplierName) {
+  const unpaidList = db.kulakan.filter(k => k.status !== 'Dibatalkan' && k.supplierName === supplierName && getKulakanRemainingDebt(k) > 0);
+  if (!unpaidList.length) return;
+  let totalPaid = 0;
+  unpaidList.forEach(k => {
+    const debt = getKulakanRemainingDebt(k);
+    k.paidAmount = Number(k.total || 0);
+    k.remainingDebt = 0;
+    k.payType = 'Lunas';
+    totalPaid += debt;
+    db.finance.unshift({
+      id: 'fin-debt-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
+      refNo: k.refNo,
+      date: todayIsoDate(),
+      type: 'Pembayaran Utang Supplier',
+      flow: 'Keluar',
+      method: k.payMethod || 'Transfer Bank',
+      affectsProfit: false,
+      desc: `Pelunasan Utang ${k.refNo} (${supplierName})`,
+      amount: debt
+    });
+  });
+  logActivity('Bayar Utang Supplier', `Pelunasan semua utang ke ${supplierName} sebesar ${formatRupiah(totalPaid)}`);
+  saveDatabase();
+  renderSuppliersTable();
+  renderKulakanView();
+  renderReportsView();
+  showPopup('Utang Supplier Lunas', `Total ${formatRupiah(totalPaid)} ke ${supplierName} telah dilunasi.`, 'success');
+}
+
 function renderSuppliersTable() {
   if (!canAccessTab('supplier')) return;
   const q = (document.getElementById('sup-search-input')?.value || '').trim().toLowerCase();
@@ -3051,12 +3328,15 @@ function renderSuppliersTable() {
     tbody.innerHTML = `<tr><td colspan="4" class="p-6 text-center opacity-60">Belum ada data supplier.</td></tr>`;
   } else {
     tbody.innerHTML = pageItems.map(s => {
-      const debt = db.kulakan.filter(k => k.status !== 'Dibatalkan' && k.supplierName === s.name && k.payType === 'Kredit').reduce((sum, k) => sum + Number(k.total || 0), 0);
+      const debt = db.kulakan.filter(k => k.status !== 'Dibatalkan' && k.supplierName === s.name).reduce((sum, k) => sum + getKulakanRemainingDebt(k), 0);
       return `
         <tr>
           <td class="p-2.5"><div class="font-extrabold">${s.name}</div><div class="text-[10px] opacity-70">${s.wa}</div></td>
           <td class="p-2.5"><div class="text-[11px]">${s.address || '-'}</div><div class="text-[10px] opacity-65">${s.note || '-'}</div></td>
-          <td class="p-2.5 text-right font-black ${debt > 0 ? 'text-rose-600' : 'text-emerald-600'}">${formatRupiah(debt)}</td>
+          <td class="p-2.5 text-right font-black ${debt > 0 ? 'text-rose-600' : 'text-emerald-600'}">
+            ${formatRupiah(debt)}
+            ${debt > 0 ? `<div><button type="button" onclick="payAllDebtForSupplier('${s.name.replace(/'/g, "\\'")}')" class="mt-1 px-2 py-0.5 rounded-lg bg-emerald-600 text-white text-[10px] font-bold">Bayar Utang</button></div>` : ''}
+          </td>
           <td class="p-2.5 text-center">
             <button type="button" onclick="editSupplier('${s.id}')" class="p-1.5 rounded-lg theme-primary-btn mr-1"><i class="fa-solid fa-pen"></i></button>
             <button type="button" onclick="deleteSupplier('${s.id}')" class="p-1.5 rounded-lg bg-rose-600/15 text-rose-600"><i class="fa-solid fa-trash"></i></button>
@@ -3066,6 +3346,143 @@ function renderSuppliersTable() {
     }).join('');
   }
   renderPaginationControls('suppliers-pagination', suppliersPage, totalPages, filtered.length, p => { suppliersPage = p; renderSuppliersTable(); });
+
+  const spSupSel = document.getElementById('sp-supplier-select');
+  const spProdSel = document.getElementById('sp-product-select');
+  if (spSupSel) {
+    const prev = spSupSel.value;
+    spSupSel.innerHTML = db.suppliers.length
+      ? db.suppliers.map(s => `<option value="${s.id}">${s.name}</option>`).join('')
+      : `<option value="">-- Tambah Supplier Dulu --</option>`;
+    if (prev && db.suppliers.some(s => s.id === prev)) spSupSel.value = prev;
+  }
+  if (spProdSel) {
+    const prevP = spProdSel.value;
+    spProdSel.innerHTML = db.products.length
+      ? db.products.map(p => `<option value="${p.id}">${p.name} (${p.code})</option>`).join('')
+      : `<option value="">-- Tambah Produk Dulu --</option>`;
+    if (prevP && db.products.some(p => p.id === prevP)) spProdSel.value = prevP;
+  }
+  renderSupplierProductsTable();
+}
+
+function saveSupplierProductForm(e) {
+  e.preventDefault();
+  if (!canAccessTab('supplier')) return;
+  const editId = document.getElementById('sp-edit-id').value;
+  const supplierId = document.getElementById('sp-supplier-select').value;
+  const productId = document.getElementById('sp-product-select').value;
+  const costPrice = Math.max(0, Number(document.getElementById('sp-cost-price').value) || 0);
+  const note = document.getElementById('sp-note').value.trim();
+
+  const sup = db.suppliers.find(s => s.id === supplierId);
+  const prod = db.products.find(p => p.id === productId);
+  if (!sup || !prod) {
+    showPopup('Data Belum Lengkap', 'Pastikan supplier dan produk sudah tersedia.', 'warning');
+    return;
+  }
+
+  db.supplierProducts = db.supplierProducts || [];
+  let existing = editId
+    ? db.supplierProducts.find(x => x.id === editId)
+    : db.supplierProducts.find(x => x.supplierId === sup.id && x.productId === prod.id);
+
+  const nowIso = new Date().toISOString();
+  if (existing) {
+    const oldPrice = Number(existing.costPrice || 0);
+    existing.supplierId = sup.id;
+    existing.supplierName = sup.name;
+    existing.productId = prod.id;
+    existing.productName = prod.name;
+    existing.costPrice = costPrice;
+    existing.updatedAt = nowIso;
+    existing.history = existing.history || [];
+    if (oldPrice !== costPrice || note) {
+      existing.history.unshift({
+        date: nowIso,
+        oldPrice,
+        newPrice: costPrice,
+        note: note || 'Pembaruan harga modal supplier'
+      });
+    }
+  } else {
+    db.supplierProducts.unshift({
+      id: 'sp-' + Date.now(),
+      supplierId: sup.id,
+      supplierName: sup.name,
+      productId: prod.id,
+      productName: prod.name,
+      costPrice,
+      updatedAt: nowIso,
+      history: [{ date: nowIso, oldPrice: 0, newPrice: costPrice, note: note || 'Harga modal awal' }]
+    });
+  }
+
+  logActivity('Harga Modal Supplier', `${prod.name} - ${sup.name}: ${formatRupiah(costPrice)}`);
+  saveDatabase();
+  resetSupplierProductForm();
+  renderSupplierProductsTable();
+  showPopup('Harga Modal Disimpan', `Harga modal ${prod.name} dari ${sup.name} kini ${formatRupiah(costPrice)} (transaksi lama tidak berubah).`, 'success');
+}
+
+function editSupplierProduct(id) {
+  const sp = (db.supplierProducts || []).find(x => x.id === id);
+  if (!sp) return;
+  document.getElementById('sp-edit-id').value = sp.id;
+  document.getElementById('sp-supplier-select').value = sp.supplierId;
+  document.getElementById('sp-product-select').value = sp.productId;
+  document.getElementById('sp-cost-price').value = sp.costPrice;
+  document.getElementById('sp-note').value = '';
+}
+
+function deleteSupplierProduct(id) {
+  if (!canAccessTab('supplier') || !hasActionPermission('deleteData')) return;
+  db.supplierProducts = (db.supplierProducts || []).filter(x => x.id !== id);
+  saveDatabase();
+  renderSupplierProductsTable();
+}
+
+function showSupplierPriceHistory(id) {
+  const sp = (db.supplierProducts || []).find(x => x.id === id);
+  if (!sp) return;
+  const lines = (sp.history || []).map(h =>
+    `• ${new Date(h.date).toLocaleString('id-ID')}: ${formatRupiah(h.oldPrice)} → ${formatRupiah(h.newPrice)} (${h.note || '-'})`
+  ).join('\n');
+  showPopup(`Riwayat Harga: ${sp.productName} (${sp.supplierName})`, lines || 'Belum ada riwayat.', 'info');
+}
+
+function resetSupplierProductForm() {
+  document.getElementById('sp-edit-id').value = '';
+  document.getElementById('sp-cost-price').value = '';
+  document.getElementById('sp-note').value = '';
+}
+
+function renderSupplierProductsTable() {
+  const tbody = document.getElementById('supplier-products-table-body');
+  if (!tbody) return;
+  const q = (document.getElementById('sp-search-input')?.value || '').trim().toLowerCase();
+  const list = (db.supplierProducts || []).filter(sp =>
+    !q || String(sp.productName || '').toLowerCase().includes(q) || String(sp.supplierName || '').toLowerCase().includes(q)
+  );
+  if (list.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="5" class="p-5 text-center opacity-60">Belum ada harga modal produk per supplier.</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = list.map(sp => `
+    <tr>
+      <td class="p-2.5 font-bold">${sp.productName}</td>
+      <td class="p-2.5">${sp.supplierName}</td>
+      <td class="p-2.5 text-right font-black">${formatRupiah(sp.costPrice)}</td>
+      <td class="p-2.5 text-[10px] opacity-70">${sp.updatedAt ? new Date(sp.updatedAt).toLocaleDateString('id-ID') : '-'}</td>
+      <td class="p-2.5 text-center">
+        <div class="inline-flex gap-1">
+          <button type="button" onclick="showSupplierPriceHistory('${sp.id}')" title="Riwayat Harga" class="p-1.5 rounded-lg theme-accent-badge"><i class="fa-solid fa-clock-rotate-left"></i></button>
+          <button type="button" onclick="editSupplierProduct('${sp.id}')" title="Edit Harga" class="p-1.5 rounded-lg theme-primary-btn"><i class="fa-solid fa-pen"></i></button>
+          <button type="button" onclick="deleteSupplierProduct('${sp.id}')" title="Hapus" class="p-1.5 rounded-lg bg-rose-600/15 text-rose-600"><i class="fa-solid fa-trash"></i></button>
+        </div>
+      </td>
+    </tr>
+  `).join('');
 }
 
 // =========================================================================
@@ -3248,14 +3665,53 @@ function renderReportsView() {
   const tFilter = document.getElementById('fin-type-filter')?.value || 'ALL';
   const q = (document.getElementById('fin-search-input')?.value || '').trim().toLowerCase();
 
+  const inDateRange = dateStr => (!dStart || String(dateStr || '') >= dStart) && (!dEnd || String(dateStr || '') <= dEnd);
+
   const filtered = db.finance.filter(f => {
-    const matchFrom = !dStart || String(f.date || '') >= dStart;
-    const matchTo = !dEnd || String(f.date || '') <= dEnd;
     const matchT = tFilter === 'ALL' || f.type === tFilter;
     const matchQ = !q || String(f.desc || '').toLowerCase().includes(q) || String(f.refNo || '').toLowerCase().includes(q);
-    return matchFrom && matchTo && matchT && matchQ;
+    return inDateRange(f.date) && matchT && matchQ;
   });
 
+  // Laba Rugi & Persediaan (tanpa pencatatan ganda pembelian persediaan / pelunasan utang)
+  const activeOrdersInRange = db.orders.filter(o => o.status !== 'Dibatalkan' && inDateRange(o.date));
+  const omzet = activeOrdersInRange.reduce((s, o) => s + Number(o.total || 0), 0);
+  const totalHpp = activeOrdersInRange.reduce((s, o) => {
+    if (typeof o.totalCost === 'number') return s + o.totalCost;
+    const itemSum = (o.items || []).reduce((acc, it) => {
+      if (typeof it.totalCost === 'number') return acc + it.totalCost;
+      const p = it.productId ? db.products.find(x => x.id === it.productId) : null;
+      return acc + Number(it.qty || 0) * Number(p?.cost || 0);
+    }, 0);
+    return s + itemSum;
+  }, 0);
+  const grossProfit = omzet - totalHpp;
+  const opEx = db.finance
+    .filter(f => inDateRange(f.date) && f.type === 'Biaya operasional')
+    .reduce((s, f) => s + Number(f.amount || 0), 0);
+  const netProfit = grossProfit - opEx;
+  const totalPurchases = db.kulakan
+    .filter(k => k.status !== 'Dibatalkan' && inDateRange(k.date))
+    .reduce((s, k) => s + Number(k.total || 0), 0);
+  const inventoryValue = getInventoryValueTotal();
+  const supplierDebt = db.kulakan
+    .filter(k => k.status !== 'Dibatalkan')
+    .reduce((s, k) => s + getKulakanRemainingDebt(k), 0);
+
+  if (document.getElementById('fin-omzet')) document.getElementById('fin-omzet').textContent = formatRupiah(omzet);
+  if (document.getElementById('fin-hpp')) document.getElementById('fin-hpp').textContent = formatRupiah(totalHpp);
+  if (document.getElementById('fin-gross-profit')) document.getElementById('fin-gross-profit').textContent = formatRupiah(grossProfit);
+  if (document.getElementById('fin-opex')) document.getElementById('fin-opex').textContent = formatRupiah(opEx);
+  if (document.getElementById('fin-net-profit')) {
+    const npEl = document.getElementById('fin-net-profit');
+    npEl.textContent = formatRupiah(netProfit);
+    npEl.className = `text-base sm:text-lg font-black mt-1 ${netProfit >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`;
+  }
+  if (document.getElementById('fin-total-purchases')) document.getElementById('fin-total-purchases').textContent = formatRupiah(totalPurchases);
+  if (document.getElementById('fin-inventory-value')) document.getElementById('fin-inventory-value').textContent = formatRupiah(inventoryValue);
+  if (document.getElementById('fin-supplier-debt')) document.getElementById('fin-supplier-debt').textContent = formatRupiah(supplierDebt);
+
+  // Arus Kas
   const totalIn = filtered.filter(f => f.flow === 'Masuk').reduce((s, f) => s + Number(f.amount || 0), 0);
   const totalOut = filtered.filter(f => f.flow === 'Keluar').reduce((s, f) => s + Number(f.amount || 0), 0);
   const piutang = db.orders.filter(o => o.status !== 'Dibatalkan').reduce((s, o) => s + Number(o.remaining || 0), 0);
@@ -3274,15 +3730,18 @@ function renderReportsView() {
     tbody.innerHTML = `<tr><td colspan="5" class="p-6 text-center opacity-60">Belum ada transaksi keuangan sesuai filter.</td></tr>`;
   } else {
     tbody.innerHTML = pageItems.map(f => {
-      const isManual = f.type !== 'Penjualan' && f.type !== 'Pembayaran piutang';
+      const isAuto = ['Penjualan', 'Pembayaran piutang', 'HPP Barang Terjual', 'Pembelian Persediaan', 'Pembayaran Utang Supplier'].includes(f.type);
+      const flowLabel = f.flow === 'Masuk' ? 'Kas Masuk' : (f.flow === 'HPP' ? 'HPP (Modal Terjual)' : 'Kas Keluar');
+      const flowClass = f.flow === 'Masuk' ? 'text-emerald-600' : (f.flow === 'HPP' ? 'text-amber-600' : 'text-rose-600');
+      const sign = f.flow === 'Masuk' ? '+' : '-';
       return `
         <tr>
           <td class="p-2.5"><div class="font-mono font-bold">${f.refNo || '-'}</div><div class="text-[10px] opacity-65">${f.date}</div></td>
           <td class="p-2.5"><span class="px-2 py-0.5 rounded-full theme-accent-badge text-[10px] font-bold">${f.type}</span><div class="font-semibold mt-0.5">${f.desc}</div></td>
-          <td class="p-2.5"><span class="font-bold ${f.flow === 'Masuk' ? 'text-emerald-600' : 'text-rose-600'}">${f.flow === 'Masuk' ? 'Kas Masuk' : 'Kas Keluar'}</span> <span class="text-[10px] opacity-65">(${f.method || '-'})</span></td>
-          <td class="p-2.5 text-right font-black ${f.flow === 'Masuk' ? 'text-emerald-600' : 'text-rose-600'}">${f.flow === 'Masuk' ? '+' : '-'}${formatRupiah(f.amount)}</td>
+          <td class="p-2.5"><span class="font-bold ${flowClass}">${flowLabel}</span> <span class="text-[10px] opacity-65">(${f.method || '-'})</span></td>
+          <td class="p-2.5 text-right font-black ${flowClass}">${sign}${formatRupiah(f.amount)}</td>
           <td class="p-2.5 text-center">
-            ${isManual ? `
+            ${!isAuto ? `
               <button type="button" onclick="editFinanceRow('${f.id}')" class="p-1.5 rounded-lg theme-primary-btn mr-1"><i class="fa-solid fa-pen"></i></button>
               <button type="button" onclick="deleteFinanceRow('${f.id}')" class="p-1.5 rounded-lg bg-rose-600/15 text-rose-600"><i class="fa-solid fa-trash"></i></button>
             ` : `<span class="text-[10px] opacity-50">Otomatis</span>`}
