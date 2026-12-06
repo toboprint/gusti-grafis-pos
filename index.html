@@ -213,14 +213,7 @@
           </button>
         </div>
 
-        <!-- 7. Kulakan / Pembelian (Admin Only) -->
-        <div onclick="switchTab('kulakan')" data-tab="kulakan" data-role-allow="Admin" class="nav-btn cursor-pointer w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold hover:bg-black/5 dark:hover:bg-white/5 transition">
-          <i class="fa-solid fa-truck-ramp-box w-5 text-center" style="color: var(--color-primary);"></i>
-          <span class="flex-1 truncate">Kulakan / Pembelian</span>
-          <button type="button" onclick="event.stopPropagation(); manualRefreshAll('kulakan')" title="Refresh Kulakan" class="p-1.5 rounded-lg hover:bg-black/10 text-xs opacity-75 hover:opacity-100">
-            <i class="fa-solid fa-rotate"></i>
-          </button>
-        </div>
+        <!-- 7. Menu Kulakan dihapus dari navigasi sesuai permintaan (data historis tetap aman) -->
 
         <!-- 8. Supplier (Admin Only) -->
         <div onclick="switchTab('supplier')" data-tab="supplier" data-role-allow="Admin" class="nav-btn cursor-pointer w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold hover:bg-black/5 dark:hover:bg-white/5 transition">
@@ -1044,6 +1037,24 @@
                 <input type="text" id="prod-desc" placeholder="Spesifikasi bahan / ukuran..." class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
               </div>
 
+              <!-- RINCIAN HARGA MODAL MANUAL & TERPERINCI -->
+              <div class="sm:col-span-2 lg:col-span-3 p-3.5 rounded-xl border space-y-2.5 bg-white/40 dark:bg-slate-900/40" style="border-color: var(--color-border);">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div class="font-extrabold text-xs"><i class="fa-solid fa-list-check mr-1.5" style="color: var(--color-primary);"></i>Rincian Harga Modal (Manual &amp; Terperinci)</div>
+                    <p class="text-[11px] opacity-70">Tambahkan komponen biaya (bahan, tinta, finishing, dll). Total rincian otomatis mengisi Harga Modal.</p>
+                  </div>
+                  <button type="button" onclick="addProductCostBreakdownRow()" class="px-3 py-1.5 rounded-xl theme-primary-btn font-bold text-[11px]">
+                    <i class="fa-solid fa-plus mr-1"></i> Tambah Rincian
+                  </button>
+                </div>
+                <div id="prod-cost-breakdown-list" class="space-y-2"></div>
+                <div>
+                  <label class="block font-bold mb-1 text-[11px]">Catatan Perubahan Harga Modal (Opsional)</label>
+                  <input type="text" id="prod-cost-note" placeholder="Contoh: Update harga bahan spanduk per meter..." class="w-full px-3 py-1.5 rounded-xl bg-white/80 dark:bg-slate-900/80 border text-xs outline-none" style="border-color: var(--color-border);" />
+                </div>
+              </div>
+
               <div class="sm:col-span-2 lg:col-span-3 flex justify-end gap-2">
                 <button type="button" onclick="toggleProductForm(false)" class="px-4 py-2 rounded-xl border font-bold" style="border-color: var(--color-border);">Batal</button>
                 <button type="submit" class="px-5 py-2 rounded-xl theme-primary-btn font-extrabold shadow">Simpan Produk</button>
@@ -1206,112 +1217,7 @@
           </div>
         </section>
 
-        <!-- ============================================================== -->
-        <!-- 7. TAB KULAKAN / PEMBELIAN (ADMIN ONLY)                        -->
-        <!-- ============================================================== -->
-        <section id="tab-kulakan" class="tab-section hidden space-y-6">
-          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h3 class="text-xl sm:text-2xl font-extrabold">Kulakan / Pembelian Stok</h3>
-              <p class="text-xs sm:text-sm opacity-75">Menambah stok otomatis, penyesuaian selisih saat edit/pembatalan tanpa duplikasi, serta tunai/kredit.</p>
-            </div>
-            <div class="flex gap-2">
-              <button type="button" onclick="exportKulakanExcel()" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center gap-1.5 shadow">
-                <i class="fa-solid fa-file-excel"></i> Export Excel
-              </button>
-              <button type="button" onclick="manualRefreshAll('kulakan')" class="px-3.5 py-2 rounded-xl glass-card border text-xs font-extrabold flex items-center gap-1.5">
-                <i class="fa-solid fa-rotate"></i> Refresh Data
-              </button>
-            </div>
-          </div>
-
-          <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <div class="lg:col-span-4 glass-card rounded-2xl p-5 space-y-4">
-              <h4 id="kulakan-form-title" class="font-extrabold text-base">Input / Edit Pembelian Barang</h4>
-              <form onsubmit="saveKulakanForm(event)" class="space-y-3 text-xs">
-                <input type="hidden" id="kulakan-edit-id" />
-                <div class="grid grid-cols-2 gap-2">
-                  <div>
-                    <label class="block font-bold mb-1">Tanggal Pembelian *</label>
-                    <input type="date" id="kulakan-date" required class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
-                  </div>
-                  <div>
-                    <label class="block font-bold mb-1">Supplier</label>
-                    <select id="kulakan-supplier-select" onchange="onKulakanSupplierOrProductChange()" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);"></select>
-                  </div>
-                </div>
-                <div>
-                  <label class="block font-bold mb-1">Produk (atau Input Manual)</label>
-                  <select id="kulakan-product-select" onchange="onKulakanProductChange()" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);"></select>
-                </div>
-                <div id="kulakan-manual-name-wrap" class="hidden">
-                  <label class="block font-bold mb-1">Nama Produk Manual *</label>
-                  <input type="text" id="kulakan-manual-name" placeholder="Nama bahan percetakan" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
-                </div>
-                <div class="grid grid-cols-2 gap-2">
-                  <div>
-                    <label class="block font-bold mb-1">Jumlah *</label>
-                    <input type="number" id="kulakan-qty" required min="0.1" step="any" value="1" oninput="recalcKulakanTotal()" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);" />
-                  </div>
-                  <div>
-                    <label class="block font-bold mb-1">Harga Modal Satuan (Rp) *</label>
-                    <input type="number" id="kulakan-unit-cost" required min="0" value="0" oninput="recalcKulakanTotal()" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);" />
-                  </div>
-                </div>
-                <div class="grid grid-cols-2 gap-2">
-                  <div>
-                    <label class="block font-bold mb-1">Total Pembelian (Rp) *</label>
-                    <input type="number" id="kulakan-total" required min="0" placeholder="150000" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);" />
-                  </div>
-                  <div>
-                    <label class="block font-bold mb-1">Status Pembayaran</label>
-                    <select id="kulakan-pay-type" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);">
-                      <option value="Lunas">Lunas</option>
-                      <option value="Belum Lunas">Belum Lunas (Utang Supplier)</option>
-                    </select>
-                  </div>
-                </div>
-                <div>
-                  <label class="block font-bold mb-1">Metode Pembayaran</label>
-                  <select id="kulakan-pay-method" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);">
-                    <option value="Tunai">Tunai</option>
-                    <option value="Transfer Bank">Transfer Bank</option>
-                    <option value="QRIS">QRIS</option>
-                    <option value="E-Wallet">E-Wallet</option>
-                    <option value="Tempo">Tempo / Kredit</option>
-                  </select>
-                </div>
-                <div>
-                  <label class="block font-bold mb-1">Keterangan / No. Faktur</label>
-                  <input type="text" id="kulakan-note" placeholder="No. faktur / catatan..." class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
-                </div>
-                <div class="flex gap-2">
-                  <button type="submit" class="flex-1 py-2.5 rounded-xl theme-primary-btn font-extrabold">Simpan Pembelian</button>
-                  <button type="button" onclick="resetKulakanForm()" class="px-4 py-2.5 rounded-xl border font-bold" style="border-color: var(--color-border);">Batal</button>
-                </div>
-              </form>
-            </div>
-
-            <div class="lg:col-span-8 glass-card rounded-2xl p-5 space-y-4">
-              <input type="text" id="kulakan-search-input" oninput="kulakanPage=1; renderKulakanView()" placeholder="Cari no. pembelian, produk, atau supplier..." class="w-full sm:w-80 px-3.5 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border text-xs outline-none" style="border-color: var(--color-border);" />
-              <div class="overflow-x-auto">
-                <table class="w-full text-left border-collapse text-xs">
-                  <thead>
-                    <tr class="border-b" style="border-color: var(--color-border); background: color-mix(in srgb, var(--color-primary) 10%, transparent);">
-                      <th class="p-2.5 rounded-tl-xl">No. &amp; Tanggal</th>
-                      <th class="p-2.5">Produk &amp; Supplier</th>
-                      <th class="p-2.5">Jumlah</th>
-                      <th class="p-2.5">Total / Status</th>
-                      <th class="p-2.5 rounded-tr-xl text-center">Aksi</th>
-                    </tr>
-                  </thead>
-                  <tbody id="kulakan-table-body" class="divide-y" style="border-color: var(--color-border);"></tbody>
-                </table>
-              </div>
-              <div id="kulakan-pagination" class="flex items-center justify-between text-xs pt-2"></div>
-            </div>
-          </div>
-        </section>
+        <!-- 7. TAB KULAKAN DIHAPUS DARI NAVIGASI & TAMPILAN -->
 
         <!-- ============================================================== -->
         <!-- 8. TAB SUPPLIER (ADMIN ONLY)                                   -->
@@ -1320,7 +1226,7 @@
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h3 class="text-xl sm:text-2xl font-extrabold">Supplier</h3>
-              <p class="text-xs sm:text-sm opacity-75">Kelola pemasok bahan percetakan, histori pembelian, dan pantau utang supplier.</p>
+              <p class="text-xs sm:text-sm opacity-75">Kelola pemasok bahan percetakan dan harga modal produk per supplier.</p>
             </div>
             <button type="button" onclick="manualRefreshAll('supplier')" class="self-start px-3.5 py-2 rounded-xl glass-card border text-xs font-extrabold flex items-center gap-1.5">
               <i class="fa-solid fa-rotate"></i> Refresh Data
@@ -1363,7 +1269,6 @@
                     <tr class="border-b" style="border-color: var(--color-border); background: color-mix(in srgb, var(--color-primary) 10%, transparent);">
                       <th class="p-2.5 rounded-tl-xl">Nama &amp; WA</th>
                       <th class="p-2.5">Alamat &amp; Catatan</th>
-                      <th class="p-2.5 text-right">Utang Supplier</th>
                       <th class="p-2.5 rounded-tr-xl text-center">Aksi</th>
                     </tr>
                   </thead>
@@ -1520,19 +1425,19 @@
             </div>
           </div>
 
-          <!-- RINGKASAN LABA RUGI & PERSEDIAAN (TANPA PENCATATAN GANDA) -->
-          <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <!-- RINGKASAN KEUANGAN TERINTEGRASI -->
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <div class="glass-card rounded-2xl p-4 border-l-4 border-l-indigo-500">
               <p class="text-[11px] font-bold opacity-70">Total Omzet Penjualan</p>
               <h4 id="fin-omzet" class="text-base sm:text-lg font-black text-indigo-600 dark:text-indigo-400 mt-1">Rp 0</h4>
             </div>
             <div class="glass-card rounded-2xl p-4 border-l-4 border-l-amber-500">
-              <p class="text-[11px] font-bold opacity-70">Total HPP (FIFO)</p>
+              <p class="text-[11px] font-bold opacity-70">Total HPP Barang Terjual</p>
               <h4 id="fin-hpp" class="text-base sm:text-lg font-black text-amber-600 dark:text-amber-400 mt-1">Rp 0</h4>
             </div>
-            <div class="glass-card rounded-2xl p-4 border-l-4 border-l-emerald-500">
-              <p class="text-[11px] font-bold opacity-70">Keuntungan Kotor (Omzet - HPP)</p>
-              <h4 id="fin-gross-profit" class="text-base sm:text-lg font-black text-emerald-600 dark:text-emerald-400 mt-1">Rp 0</h4>
+            <div class="glass-card rounded-2xl p-4 border-l-4 border-l-sky-500">
+              <p class="text-[11px] font-bold opacity-70">Pembelian Supplier (Modal)</p>
+              <h4 id="fin-total-purchases" class="text-base sm:text-lg font-black text-sky-600 dark:text-sky-400 mt-1">Rp 0</h4>
             </div>
             <div class="glass-card rounded-2xl p-4 border-l-4 border-l-rose-500">
               <p class="text-[11px] font-bold opacity-70">Pengeluaran Operasional</p>
@@ -1542,37 +1447,17 @@
               <p class="text-[11px] font-bold opacity-70">Keuntungan Bersih</p>
               <h4 id="fin-net-profit" class="text-base sm:text-lg font-black mt-1">Rp 0</h4>
             </div>
-            <div class="glass-card rounded-2xl p-4 border-l-4 border-l-sky-500">
-              <p class="text-[11px] font-bold opacity-70">Total Pembelian Persediaan</p>
-              <h4 id="fin-total-purchases" class="text-base sm:text-lg font-black text-sky-600 dark:text-sky-400 mt-1">Rp 0</h4>
-            </div>
-            <div class="glass-card rounded-2xl p-4 border-l-4 border-l-teal-500">
-              <p class="text-[11px] font-bold opacity-70">Nilai Stok Tersedia</p>
-              <h4 id="fin-inventory-value" class="text-base sm:text-lg font-black text-teal-600 dark:text-teal-400 mt-1">Rp 0</h4>
-            </div>
-            <div class="glass-card rounded-2xl p-4 border-l-4 border-l-orange-500">
-              <p class="text-[11px] font-bold opacity-70">Total Utang Supplier</p>
-              <h4 id="fin-supplier-debt" class="text-base sm:text-lg font-black text-orange-600 dark:text-orange-400 mt-1">Rp 0</h4>
-            </div>
-          </div>
-
-          <!-- RINGKASAN ARUS KAS -->
-          <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <div class="glass-card rounded-2xl p-4 border-l-4 border-l-emerald-500">
-              <p class="text-xs font-bold opacity-70">Total Kas Masuk</p>
-              <h4 id="fin-total-in" class="text-lg sm:text-xl font-black text-emerald-600 dark:text-emerald-400 mt-1">Rp 0</h4>
+              <p class="text-[11px] font-bold opacity-70">Total Kas Masuk</p>
+              <h4 id="fin-total-in" class="text-base sm:text-lg font-black text-emerald-600 dark:text-emerald-400 mt-1">Rp 0</h4>
             </div>
             <div class="glass-card rounded-2xl p-4 border-l-4 border-l-rose-500">
-              <p class="text-xs font-bold opacity-70">Total Kas Keluar</p>
-              <h4 id="fin-total-out" class="text-lg sm:text-xl font-black text-rose-600 dark:text-rose-400 mt-1">Rp 0</h4>
-            </div>
-            <div class="glass-card rounded-2xl p-4 border-l-4" style="border-left-color: var(--color-primary);">
-              <p class="text-xs font-bold opacity-70">Saldo Kas</p>
-              <h4 id="fin-net-balance" class="text-lg sm:text-xl font-black mt-1">Rp 0</h4>
+              <p class="text-[11px] font-bold opacity-70">Total Kas Keluar</p>
+              <h4 id="fin-total-out" class="text-base sm:text-lg font-black text-rose-600 dark:text-rose-400 mt-1">Rp 0</h4>
             </div>
             <div class="glass-card rounded-2xl p-4 border-l-4 border-l-amber-500">
-              <p class="text-xs font-bold opacity-70">Piutang Pelanggan</p>
-              <h4 id="fin-piutang-balance" class="text-lg sm:text-xl font-black text-amber-600 dark:text-amber-400 mt-1">Rp 0</h4>
+              <p class="text-[11px] font-bold opacity-70">Piutang Pelanggan</p>
+              <h4 id="fin-piutang-balance" class="text-base sm:text-lg font-black text-amber-600 dark:text-amber-400 mt-1">Rp 0</h4>
             </div>
           </div>
 
@@ -1602,12 +1487,35 @@
                 <div>
                   <label class="block font-bold mb-1">Jenis Transaksi</label>
                   <select id="exp-type" onchange="syncExpenseFlowByType()" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);">
+                    <option value="Pembelian Supplier (Modal)">Pembelian Barang/Jasa Supplier (Modal)</option>
+                    <option value="Biaya operasional">Pengeluaran Operasional (Kas Keluar)</option>
                     <option value="Pemasukan manual">Pemasukan manual (Kas Masuk)</option>
-                    <option value="Biaya operasional">Biaya operasional (Kas Keluar)</option>
                     <option value="Modal awal">Modal awal (Kas Masuk)</option>
                     <option value="Penyesuaian kas">Penyesuaian kas (Kas Masuk)</option>
                     <option value="Refund">Refund (Kas Keluar)</option>
                   </select>
+                </div>
+                <div id="exp-supplier-fields" class="space-y-2.5 p-3 rounded-xl border bg-white/40 dark:bg-slate-900/40" style="border-color: var(--color-border);">
+                  <div>
+                    <label class="block font-bold mb-1">Nama Supplier *</label>
+                    <input type="text" id="exp-sup-name" list="exp-supplier-list" placeholder="Ketik atau pilih supplier..." class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
+                    <datalist id="exp-supplier-list"></datalist>
+                  </div>
+                  <div>
+                    <label class="block font-bold mb-1">Nama Barang / Jasa *</label>
+                    <input type="text" id="exp-item-name" list="exp-product-list" onchange="onExpenseItemNameChange()" placeholder="Ketik atau pilih barang/jasa..." class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border outline-none" style="border-color: var(--color-border);" />
+                    <datalist id="exp-product-list"></datalist>
+                  </div>
+                  <div class="grid grid-cols-2 gap-2">
+                    <div>
+                      <label class="block font-bold mb-1">Jumlah *</label>
+                      <input type="number" id="exp-item-qty" min="0.1" step="any" value="1" oninput="recalcExpenseSupplierTotal()" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);" />
+                    </div>
+                    <div>
+                      <label class="block font-bold mb-1">Harga Modal Satuan (Rp) *</label>
+                      <input type="number" id="exp-unit-cost" min="0" value="0" oninput="recalcExpenseSupplierTotal()" class="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border font-bold outline-none" style="border-color: var(--color-border);" />
+                    </div>
+                  </div>
                 </div>
                 <div class="grid grid-cols-2 gap-2">
                   <div>
@@ -1638,13 +1546,14 @@
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <select id="fin-type-filter" onchange="finPage=1; renderReportsView()" class="px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border text-xs font-bold outline-none" style="border-color: var(--color-border);">
                   <option value="ALL">Semua Jenis Transaksi</option>
+                  <option value="Pembelian Supplier (Modal)">Pembelian Supplier (Modal)</option>
+                  <option value="Biaya operasional">Pengeluaran Operasional</option>
                   <option value="Penjualan">Penjualan</option>
                   <option value="HPP Barang Terjual">HPP Barang Terjual</option>
                   <option value="Pembayaran piutang">Pembayaran piutang</option>
-                  <option value="Pembelian Persediaan">Pembelian Persediaan</option>
+                  <option value="Pembelian Persediaan">Pembelian Persediaan (Lama)</option>
                   <option value="Pembayaran Utang Supplier">Pembayaran Utang Supplier</option>
                   <option value="Pembelian">Pembelian (Lama)</option>
-                  <option value="Biaya operasional">Pengeluaran Operasional</option>
                   <option value="Modal awal">Modal awal</option>
                   <option value="Pemasukan manual">Pemasukan manual</option>
                   <option value="Refund">Refund</option>
